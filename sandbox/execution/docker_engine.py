@@ -202,6 +202,8 @@ def install(spec: InstallSpec, tar: bytes) -> InstallResult:
         raise ValueError(
             "requirements may only name packages from the registry, without options, URLs or paths"
         )
+    if spec.ecosystem == "python" and _already_installed(files["requirements.txt"]):
+        return InstallResult(ok=True, cached=True, output="Everything needed is preinstalled in the sandbox.")
     digest = hashlib.sha256(
         b"\0".join([spec.ecosystem.encode(), *(k.encode() + b"\0" + v for k, v in sorted(files.items()))])
     )
@@ -222,6 +224,13 @@ def install(spec: InstallSpec, tar: bytes) -> InstallResult:
             return InstallResult(ok=False, output=output)
         docker("volume", "create", "--label", LABEL, f"{volume}-ready")
         return InstallResult(ok=True, deps_id=deps_id, output=output, lockfile=lockfile)
+
+
+def _already_installed(requirements: bytes) -> bool:
+    check = docker("run", "--rm", "--interactive", "--network", "none", "--cap-drop", "ALL", "--read-only",
+                   "--label", LABEL, IMAGE, "python", "/opt/devforce/check_requirements.py", "/dev/stdin",
+                   stdin=requirements)  # fmt: skip
+    return check.returncode == 0
 
 
 def _read_lockfile(volume: str) -> str | None:

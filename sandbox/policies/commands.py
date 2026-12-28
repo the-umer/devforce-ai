@@ -62,9 +62,10 @@ def check_command(argv: list[str]) -> Command:
     if program == "python":
         _check_python(args)
     elif program == "node":
-        if not args or args[0].startswith("-"):
-            raise CommandRejected("node may only run a script file from the working copy")
-        check_relative_path(args[0])
+        if args[:1] != ["--test"]:
+            if not args or args[0].startswith("-"):
+                raise CommandRejected("node may run --test or a script file from the working copy")
+            check_relative_path(args[0])
     elif program == "npm":
         if args[:1] == ["test"]:
             pass

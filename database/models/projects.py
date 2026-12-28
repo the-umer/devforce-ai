@@ -43,6 +43,8 @@ class Project(IdMixin, TimestampMixin, Base):
 
     # The worker advances the project graph whenever this is set.
     needs_advance: Mapped[bool] = mapped_column(default=True)
+    not_before: Mapped[datetime | None]
+    provider_failures: Mapped[int] = mapped_column(default=0)
     lease_owner: Mapped[str | None] = mapped_column(String(80))
     lease_expires_at: Mapped[datetime | None]
     error: Mapped[str | None] = mapped_column(Text)
@@ -99,6 +101,8 @@ class Task(IdMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text)
     phase: Mapped[str] = mapped_column(String(20))
+    # Which deterministic check decides completion; see orchestration/nodes/gates.py.
+    gate: Mapped[str] = mapped_column(String(20))
     agent_key: Mapped[str] = mapped_column(String(40), index=True)
     priority: Mapped[str] = mapped_column(String(12), default=Priority.NORMAL)
     status: Mapped[str] = mapped_column(String(16), default=TaskStatus.PENDING)
@@ -115,6 +119,10 @@ class Task(IdMixin, TimestampMixin, Base):
     deadline: Mapped[datetime | None]
 
     attempt: Mapped[int] = mapped_column(default=1)
+    # Rises when the owner retries or reassigns: the task then starts a fresh graph.
+    generation: Mapped[int] = mapped_column(default=1)
+    provider_failures: Mapped[int] = mapped_column(default=0)
+    not_before: Mapped[datetime | None]
     max_attempts: Mapped[int] = mapped_column(default=3)
     budget_usd: Mapped[float | None] = mapped_column(Numeric(10, 2, asdecimal=False))
     branch: Mapped[str | None] = mapped_column(String(160))
