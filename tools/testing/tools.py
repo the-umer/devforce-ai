@@ -11,7 +11,7 @@ from pydantic import Field
 
 from database.session import session_scope
 from monitoring.redaction import find_secrets
-from sandbox.execution.client import SandboxClient, SandboxRejected, SandboxUnavailable
+from sandbox.execution.client import SandboxClient, SandboxRejected
 from sandbox.execution.protocol import AuditSpec, ExecSpec
 from sandbox.policies.commands import CommandRejected, check_relative_path
 from tools.base import Denied, Tool, ToolContext, ToolInput, ToolResult, clip, untrusted
@@ -110,7 +110,7 @@ def security_scan(sandbox: SandboxClient, root: Path) -> dict[str, Any]:
         try:
             result = sandbox.execute(ExecSpec(argv=argv, timeout_seconds=240), root)
             data = json.loads(result.stdout)
-        except (SandboxUnavailable, SandboxRejected) as error:
+        except SandboxRejected as error:
             scans[name] = {"ran": False, "error": str(error)}
             continue
         except ValueError:
@@ -128,7 +128,7 @@ def security_scan(sandbox: SandboxClient, root: Path) -> dict[str, Any]:
                     "ran": True,
                     "findings": _vulnerabilities(ecosystem, json.loads(result.stdout)),
                 }
-            except (SandboxUnavailable, SandboxRejected) as error:
+            except SandboxRejected as error:
                 scans[label] = {"ran": False, "error": str(error)}
             except (ValueError, KeyError, TypeError):
                 scans[label] = {"ran": False, "error": (result.stderr or result.stdout)[-1000:]}

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from database.models.enums import TestState
-from sandbox.execution.client import SandboxClient, SandboxRejected, SandboxUnavailable, unpack
+from sandbox.execution.client import SandboxClient, SandboxRejected, unpack
 from sandbox.execution.protocol import ExecSpec, InstallSpec
 
 _SKIP = {"node_modules", ".git", ".next", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -115,11 +115,10 @@ def dependencies(sandbox: SandboxClient, root: Path, folder: str, kind: str) -> 
 def run_suite(
     sandbox: SandboxClient, root: Path, suite: Suite, *, paths: list[str] | None = None, name_filter: str = ""
 ) -> SuiteResult:
+    """SandboxUnavailable passes through: an outage is not a result, and the worker tries again later."""
     try:
         deps = dependencies(sandbox, root, suite.folder, suite.kind)
         result = sandbox.execute(_spec(suite, deps, paths or [], name_filter), root)
-    except SandboxUnavailable as error:
-        return SuiteResult(suite.name, TestState.BLOCKED, output=str(error))
     except (DependencyFailure, SandboxRejected) as error:
         return SuiteResult(suite.name, TestState.BLOCKED, output=str(error))
     files = unpack(result.collected_tar_b64)

@@ -20,6 +20,7 @@ dependencies = [
   "httpx>=0.28",
   "pyyaml>=6",
   "pyjwt>=2.10",
+  "regex>=2024.11",
   "email-validator>=2",
   "argon2-cffi>=23",
   "openapi-spec-validator>=0.7",
@@ -35,7 +36,7 @@ otlp = ["opentelemetry-exporter-otlp-proto-http>=1.30"]
 langsmith = ["langsmith>=0.4"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-xdist>=3", "coverage>=7", "ruff>=0.8", "mypy>=1.13", "types-pyyaml"]
+dev = ["pytest>=8", "pytest-xdist>=3", "coverage>=7", "ruff>=0.8", "mypy>=1.13", "types-pyyaml", "types-regex"]
 
 [build-system]
 requires = ["setuptools>=75"]

@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 from pathlib import Path
 
+import regex
 from pydantic import Field
 
 from agents.registry import PROTECTED
@@ -84,10 +84,9 @@ class SearchFiles(ToolInput):
 
 def search_files(context: ToolContext, args: SearchFiles) -> ToolResult:
     base = _path(context, args.path)
-    # Agent-written expressions can be slow on long lines, so lines are cut before matching.
     try:
-        expression = re.compile(args.pattern if args.regex else re.escape(args.pattern))
-    except re.error as error:
+        expression = regex.compile(args.pattern if args.regex else regex.escape(args.pattern))
+    except regex.error as error:
         return ToolResult(f"The regular expression is not valid: {error}", ok=False)
     hits: list[str] = []
     for folder, dirs, files in os.walk(base):
@@ -98,7 +97,11 @@ def search_files(context: ToolContext, args: SearchFiles) -> ToolResult:
             if path.is_symlink() or path.stat().st_size > MAX_FILE_BYTES or PROTECTED.match_file(relative):
                 continue
             for number, line in enumerate(path.read_bytes().decode(errors="replace").splitlines(), 1):
-                if expression.search(line[:400]):
+                try:
+                    found = expression.search(line[:400], timeout=1)
+                except TimeoutError:  # some expressions take forever, and would stop the whole worker
+                    return ToolResult("That expression takes too long. Use a simpler one.", ok=False)
+                if found:
                     hits.append(f"{relative}:{number}: {line.strip()[:240]}")
                     if len(hits) >= 200:
                         return ToolResult(untrusted("search", "\n".join(hits)) + "\n(stopped at 200 matches)")
