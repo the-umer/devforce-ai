@@ -187,6 +187,9 @@ class ProjectRepo:
         self._merge(self.task_dir(key), INTEGRATION, f"Bring {key} up to date", "manager")
 
     def merge_task(self, key: str, title: str) -> str:
+        # Test runs leave files here, such as a generated package-lock.json. They would block the merge.
+        git(["reset", "--quiet", "--hard"], self.integration)
+        git(["clean", "--quiet", "-fd"], self.integration)
         self._merge(self.integration, f"devforce/{key}", f"Merge {key}: {title}", "manager")
         return self.head(self.integration)
 
@@ -195,6 +198,8 @@ class ProjectRepo:
             git(["merge", "--no-ff", "--no-edit", "-m", message, branch], path, _identity(author))
         except GitError:
             files = git(["diff", "--name-only", "--diff-filter=U"], path).split()
+            if not files:  # it failed for another reason, which must not look like a conflict
+                raise
             git(["merge", "--abort"], path)
             raise MergeConflict(files) from None
 

@@ -91,9 +91,9 @@ def test_new_application(clean_database, monkeypatch, tmp_path):
             "docs/security/SECURITY_REVIEW.md"} <= set(main)  # fmt: skip
 
 
-def import_repo(tmp_path):
-    shutil.copytree(SCENARIOS / "inventory/repo", tmp_path / "imports/inventory")
-    return {"type": "folder", "path": "inventory"}
+def import_repo(tmp_path, name="inventory"):
+    shutil.copytree(SCENARIOS / name / "repo", tmp_path / "imports" / name)
+    return {"type": "folder", "path": name}
 
 
 def test_feature_in_existing_repository(clean_database, monkeypatch, tmp_path):
@@ -155,3 +155,17 @@ def test_bug_fix(clean_database, monkeypatch, tmp_path):
     with session_scope() as session:
         failed = session.scalars(select(AuditLog.summary).where(AuditLog.event == "gate.failed")).all()
     assert failed == ["T-001 evidence: test_adding_twice_sums runs and fails"]
+
+
+def test_frontend_developer(clean_database, monkeypatch, tmp_path):
+    use_scenario(monkeypatch, tmp_path, "shop_page/modify.yaml")
+    owner = make_owner()
+    source = import_repo(tmp_path, "shop_page")
+    project_id = start(owner, "Shop", "Show reduced prices.", WorkflowType.MODIFY_REPO, source=source)
+    assert approve_all(owner, project_id, Worker("t")) == ["plan", "signoff"]
+    task = tasks(project_id)["T-003"]
+    assert task.agent_key == "frontend_developer" and task.outcome == "succeeded" and task.attempt == 2
+    with session_scope() as session:
+        failed = session.scalars(select(AuditLog.summary).where(AuditLog.event == "gate.failed")).all()
+    assert failed == ["T-003 evidence: Type check in frontend"]
+    assert [s["suite"] for s in project(project_id).final_report["suites"]] == ["vitest:frontend"]

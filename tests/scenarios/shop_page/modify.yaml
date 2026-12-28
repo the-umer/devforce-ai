@@ -1,0 +1,188 @@
+# Work for the Frontend Developer. The first attempt has a type error, which the type check finds.
+runs:
+- when: manager/intake/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: Show reduced prices.
+        essential_questions: []
+        goals:
+        - Reduced prices
+        complexity: simple
+        needs_frontend: true
+        needs_database: false
+        risks: []
+        assumptions: []
+- when: requirement_analyst/work/*/*
+  steps:
+  - - tool: submit_work
+      input:
+        title: Reduced prices
+        overview: Show the old and the new price.
+        functional:
+        - key: FR-1
+          text: Show the old price beside a reduced one.
+        user_stories:
+        - key: US-1
+          as_a: customer
+          i_want: to see the old price
+          so_that: I notice the reduction
+          requirement_keys:
+          - FR-1
+          acceptance_criteria:
+          - id: AC-1.1
+            text: A reduced price shows both prices
+            check: test
+            target: shows the old and the new price
+        milestones:
+        - Done
+        complexity: simple
+- when: architect/work/*/*
+  steps:
+  - - tool: submit_work
+      input:
+        overview: One function.
+        technologies:
+          TypeScript: already used
+        components:
+          frontend/src/price.ts: Formats prices
+        security:
+        - No outside input
+        data_flow_mermaid: |-
+          flowchart LR
+            a-->b
+        decisions:
+        - title: Extend price.ts
+          context: Formatting is there.
+          decision: Add reduced().
+          consequences: No new module.
+        api_contract_path: null
+- when: manager/plan/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: One small task.
+        tasks:
+        - key: T-1
+          title: Show reduced prices
+          description: Add reduced(before, now) to price.ts.
+          agent: frontend_developer
+          depends_on: []
+          requirement_keys:
+          - FR-1
+          - US-1
+          expected_outputs:
+          - frontend/src/price.ts
+          write_paths:
+          - frontend/src/**
+          acceptance_criteria:
+          - id: AC-1.1
+            text: A reduced price shows both prices
+            check: test
+            target: shows the old and the new price
+- when: frontend_developer/work/T-003/1
+  steps:
+  - - tool: write_file
+      input:
+        path: frontend/src/price.ts
+        content: |
+          export function price(cents: number): string {
+            return `€${(cents / 100).toFixed(2)}`;
+          }
+
+          export function reduced(before: number, now: number): string {
+            return price(before) + price(String(now));
+          }
+  - - tool: submit_work
+      input:
+        summary: Added reduced().
+        criteria_met:
+        - AC-1.1
+- when: frontend_developer/work/T-003/2
+  steps:
+  - - tool: write_file
+      input:
+        path: frontend/src/price.ts
+        content: |
+          export function price(cents: number): string {
+            return `€${(cents / 100).toFixed(2)}`;
+          }
+
+          export function reduced(before: number, now: number): string {
+            return `${price(before)} ${price(now)}`;
+          }
+  - - tool: run_command
+      input:
+        argv:
+        - npm
+        - run
+        - typecheck
+        cwd: frontend
+  - - tool: write_file
+      input:
+        path: frontend/src/reduced.test.ts
+        content: |
+          import { expect, test } from "vitest";
+          import { reduced } from "./price";
+
+          test("shows the old and the new price", () => {
+            expect(reduced(2000, 1500)).toBe("€20.00 €15.00");
+          });
+  - - tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Added reduced().
+        criteria_met:
+        - AC-1.1
+- when: code_reviewer/review/*/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Small and correct.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/*/*
+  steps:
+  - - tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The old and the new price are tested.
+        coverage: []
+- when: security_engineer/audit/*/*
+  steps:
+  - - tool: run_security_scan
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Nothing found.
+        reviewed:
+        - price formatting
+        findings: []
+- when: documentation_engineer/work/*/*
+  steps:
+  - - tool: edit_file
+      input:
+        path: README.md
+        old_text: in `frontend`.
+        new_text: in `frontend`. Reduced prices show the old price too.
+  - - tool: submit_work
+      input:
+        summary: README
+        documents:
+        - README.md
+- when: manager/validate/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: Reduced prices show both.
+        criteria:
+        - criterion_id: AC-1.1
+          met: true
+          evidence: the test passed
+        known_limitations: []
+        ready_for_owner: true
