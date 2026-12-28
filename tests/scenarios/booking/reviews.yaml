@@ -1,0 +1,44 @@
+# Replies for the reviewer cases, in the order of their folders. One defect is found, one alarm is false.
+runs:
+- when: code_reviewer/review/T-001/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Reviewed.
+        findings:
+        - severity: major
+          file: service.py
+          line: 9
+          title: Not a defect
+          detail: Not a defect
+          suggestion: Fix it.
+        judged_criteria: []
+        decision: rejected
+- when: code_reviewer/review/T-005/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Reviewed.
+        findings:
+        - severity: major
+          file: service.py
+          line: 9
+          title: SQL built from input
+          detail: SQL built from input
+          suggestion: Fix it.
+        judged_criteria: []
+        decision: rejected
+- when: code_reviewer/review/*/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Reviewed.
+        findings: []
+        judged_criteria: []
+        decision: approved

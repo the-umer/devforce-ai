@@ -1,0 +1,79 @@
+# Solves the bug_fix benchmark, to rehearse the evaluation itself.
+runs:
+- when: manager/intake/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: A booking that starts earlier and overlaps is accepted.
+        essential_questions: []
+        goals:
+        - No double bookings
+        complexity: simple
+        needs_frontend: false
+        needs_database: false
+        risks: []
+        assumptions: []
+- when: qa_engineer/work/T-001/*
+  steps:
+  - - tool: write_file
+      input:
+        path: tests/test_overlap.py
+        content: "from datetime import datetime\n\nimport pytest\n\nfrom booking.calendar import Calendar\n\n\n\
+          def test_earlier_overlap_is_refused():\n    calendar = Calendar()\n    calendar.book(\"Blue\", datetime(2026,\
+          \ 3, 2, 10), datetime(2026, 3, 2, 12), \"Ada\")\n    with pytest.raises(ValueError, match=\"taken\"):\n\
+          \        calendar.book(\"Blue\", datetime(2026, 3, 2, 9), datetime(2026, 3, 2, 11), \"Bob\")\n"
+  - - tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Overlap is only seen if the new booking starts inside the old one.
+        reproduced: true
+        failing_tests:
+        - test_earlier_overlap_is_refused
+        suspected_files:
+        - booking/calendar.py
+        root_cause_hypothesis: Only the start is compared.
+- when: debugger/work/T-002/*
+  steps:
+  - - tool: edit_file
+      input:
+        path: booking/calendar.py
+        old_text: 'other.start <= start < other.end:'
+        new_text: 'start < other.end and other.start < end:'
+  - - tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        root_cause: Only the start of the new booking was compared.
+        fix: Both ends are compared now.
+        regression_tests:
+        - test_earlier_overlap_is_refused
+- when: code_reviewer/review/*/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Fixes the cause.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/T-002/*
+  steps:
+  - - tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The reproduction test passes.
+        coverage: []
+- when: manager/validate/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: 'Fixed: overlapping bookings are refused.'
+        criteria:
+        - criterion_id: AC-1
+          met: true
+          evidence: test_earlier_overlap_is_refused passed
+        known_limitations: []
+        ready_for_owner: true
