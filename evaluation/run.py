@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -119,7 +120,13 @@ def main() -> int:
     options.add_argument(
         "--rehearsal", action="store_true", help="allow scripted replies; never counts as a benchmark"
     )
+    options.add_argument("--folder", type=Path, default=RESULTS, help="where the reports go")
     args = options.parse_args()
+    # Better to find out now than after the money is spent.
+    args.folder.mkdir(parents=True, exist_ok=True)
+    if not os.access(args.folder, os.W_OK):
+        print(f"Reports cannot be written to {args.folder}.", file=sys.stderr)
+        return 2
 
     settings = get_settings()
     if settings.scripted_scenario and not args.rehearsal:
@@ -139,7 +146,7 @@ def main() -> int:
         return 1
     target = evaluate(
         benchmarks, review_cases=not args.no_review_cases, budget_usd=args.budget, minutes=args.minutes,
-        parallel=args.parallel, folder=RESULTS,
+        parallel=args.parallel, folder=args.folder,
     )  # fmt: skip
     print(target.with_suffix(".md").read_text())
     print(f"Saved as {target}")

@@ -12,7 +12,9 @@ os.environ.setdefault("ENVIRONMENT", "test")
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 _worker = os.environ.get("PYTEST_XDIST_WORKER", "")
 if TEST_DATABASE_URL:
-    os.environ["DATABASE_URL"] = f"{TEST_DATABASE_URL}_{_worker}" if _worker else TEST_DATABASE_URL
+    # Each process has its own database, also when two test runs overlap.
+    _run = f"_{os.environ.get('PYTEST_XDIST_TESTRUNUID', '')[:6]}_{_worker}" if _worker else ""
+    os.environ["DATABASE_URL"] = TEST_DATABASE_URL + _run
 RUNNER = bool(os.environ.get("RUNNER_URL"))
 
 
@@ -39,6 +41,10 @@ def database():
         connection.execute(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)')
         connection.execute(f'CREATE DATABASE "{url.database}"')
     command.upgrade(Config(os.path.join(os.path.dirname(__file__), "..", "alembic.ini")), "core@head")
+    yield
+    if _worker:
+        with psycopg.connect(plain, autocommit=True) as connection:
+            connection.execute(f'DROP DATABASE IF EXISTS "{url.database}" WITH (FORCE)')
 
 
 @pytest.fixture

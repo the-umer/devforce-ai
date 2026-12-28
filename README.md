@@ -52,8 +52,7 @@ You can pause, resume or cancel at any time. If your computer restarts, work con
 | `./devforce status` and `logs` | Shows what is running and what it says |
 | `./devforce evaluate` | Measures the agents on seven benchmark projects. It costs money and asks first |
 | `./devforce backup` | Saves the database and the project files into `backups` |
-
-To remove everything, including all projects, run `docker compose down --volumes`.
+| `./devforce uninstall` | Deletes everything it made. It asks first |
 
 ## What to know before you rely on it
 

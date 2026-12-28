@@ -26,7 +26,7 @@ function AgentCard({ agent: a, onChange }: { agent: Agent; onChange: () => void 
       <div className="space-y-3">
         <p>{a.display_name !== a.role && <span className="block text-soft">{a.role}</span>}{a.description}</p>
         {a.working_on.length > 0 ? a.working_on.map((w) => <p key={w.task_id}><Badge value="in_progress" label="Working on" /> <TaskLink id={w.task_id}>{w.key} {w.title}</TaskLink> <span className="text-soft">in {w.project}</span></p>) : <p className="text-soft">Not working at the moment.</p>}
-        <p className="text-xs text-soft">{a.completed_assignments} assignments completed{a.average_seconds !== null && `, ${duration(a.average_seconds)} on average`}. {money(a.cost_usd)} spent. Model: {a.model.split(":")[1]}.</p>
+        <p className="text-xs text-soft">{a.completed_assignments} {a.completed_assignments === 1 ? "assignment" : "assignments"} completed{a.average_seconds !== null && `, ${duration(a.average_seconds)} on average`}. {money(a.cost_usd)} spent. Model: {a.model.split(":")[1]}.</p>
         <Problem error={error} />
         <details><summary className="cursor-pointer text-soft">Tools and permissions</summary>
           <ul className="mt-2 space-y-1">{a.tools.map((t) => <li key={t.name}><label className="flex items-center gap-2"><input type="checkbox" className="accent-accent" checked={t.allowed} disabled={busy} onChange={(e) => change({ tools: { [t.name]: e.target.checked } })} /><span className="font-mono text-xs">{t.name}</span></label></li>)}</ul>

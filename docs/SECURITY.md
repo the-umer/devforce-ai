@@ -30,7 +30,7 @@ Keys live only in `.env`. Files that seem to contain a credential are refused, a
 
 ## What is not covered
 
-- **The runner controls Docker,** and whoever controls Docker controls the computer. That is why the runner has no internet, no keys and no database, accepts only fixed kinds of requests, and needs a token.
+- **The runner controls Docker,** and whoever controls Docker controls the computer. That is why the runner has no keys and no database, reaches only the package registries, accepts only fixed kinds of requests, and needs a token.
 - **Containers share the system's kernel.** A flaw in the kernel or in Docker could let code escape. On a Mac, Docker runs in a virtual machine, which adds a second wall. On a Linux server, use a separate machine for the runner.
 - **Packages from public registries can be harmful.** Installs skip the scripts of npm packages and use only ready-made Python packages, and known vulnerabilities are reported. A new, unknown attack is not found this way.
 - **The model provider sees your code and text.**

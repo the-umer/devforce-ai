@@ -79,7 +79,8 @@ services:
       start_period: 30s
 
   # The one service with access to Docker. It accepts a short list of commands, only from the
-  # API and the worker, and it has no route to the internet, no keys and no database.
+  # API and the worker, and it has no keys and no database. Like the sandbox, it reaches only the
+  # package registries, because the Docker command line signs in to them when it builds an image.
   runner:
     image: devforce-runner
     build: {context: ., dockerfile: docker/Dockerfile, target: runner}
@@ -93,8 +94,9 @@ services:
       RUNNER_TOKEN: ${RUNNER_TOKEN:?run ./devforce start}
       RUNNER_MAX_CONTAINERS: ${RUNNER_MAX_CONTAINERS:-3}
       DOCKER_CONFIG: /state/docker
+      HTTPS_PROXY: http://egress:3128
     volumes: ["/var/run/docker.sock:/var/run/docker.sock", "runner:/state"]
-    networks: [internal]
+    networks: [internal, runner-egress]
     depends_on:
       egress: {condition: service_started}
       sandbox-image: {condition: service_completed_successfully}
@@ -116,6 +118,7 @@ services:
     command: [python, -m, sandbox.execution.egress]
     networks:
       registry: {aliases: [egress]}
+      runner-egress: {aliases: [egress]}
       outside: {}
 
   # Only builds the image that agent code runs in, then exits.
@@ -154,15 +157,17 @@ services:
       REDIS_URL: ""
       QDRANT_URL: ""
       IMPORT_ROOT: /data/workspaces/imports
-    entrypoint: [sh, -c, 'mkdir -p "$$IMPORT_ROOT" && python -m database.prepare && exec python -m evaluation.run "$$@"', evaluate]
-    volumes: ["evaluation:/data/workspaces", "./evaluation/results:/app/evaluation/results"]
+    entrypoint: [sh, -c, 'mkdir -p "$$IMPORT_ROOT" && python -m database.prepare && exec python -m evaluation.run --folder /data/workspaces/results "$$@"', evaluate]
+    volumes: ["evaluation:/data/workspaces"]
     networks: [internal, outside]
     depends_on: {postgres: {condition: service_healthy}, runner: {condition: service_healthy}}
 
 networks:
   internal: {internal: true}
   outside: {}
+  # Installs and image builds. The runner is not on it, so that agent code cannot reach the runner.
   registry: {name: devforce-registry, internal: true}
+  runner-egress: {internal: true}
 
 volumes:
   postgres:

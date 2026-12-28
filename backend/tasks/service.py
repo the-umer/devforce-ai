@@ -53,7 +53,7 @@ def send_message(
         )
     )  # fmt: skip
     emit(
-        session, "agent.message", actor=sender, summary=f"{message_type} to {receiver}", project=project,
+        session, "agent.message", actor=sender, summary=f"{message_type.replace('_', ' ').capitalize()}, to {receiver.replace('_', ' ')}", project=project,
         task_id=task.id if task else None, data={"message_type": message_type},
     )  # fmt: skip
 

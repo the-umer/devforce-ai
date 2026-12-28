@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 # Docker Compose would prefer values from the terminal over those in .env.
-unset POSTGRES_PASSWORD JWT_SECRET RUNNER_TOKEN RUNNER_MAX_CONTAINERS DASHBOARD_PORT DEMO_SCENARIO DEVFORCE_DATABASE
+unset POSTGRES_PASSWORD JWT_SECRET RUNNER_TOKEN RUNNER_MAX_CONTAINERS DASHBOARD_PORT DEVFORCE_DATABASE
 
 usage() {
   cat <<'TEXT'
@@ -16,6 +16,7 @@ Usage: ./devforce <command>
   logs       Follow the logs (add a service name to see only that one)
   evaluate   Measure the agents on the benchmark projects (asks before spending money)
   backup     Save the database and all project files into ./backups
+  uninstall  Delete all projects, accounts and containers (asks first)
 TEXT
 }
 
@@ -67,6 +68,7 @@ case "$command" in
   start)
     need_docker
     write_env
+    unset DEMO_SCENARIO
     bring_up
     if ! has_key; then
       echo "There is no model key yet. Add ANTHROPIC_API_KEY to the .env file and run ./devforce start again,"
@@ -97,7 +99,14 @@ case "$command" in
   evaluate)
     need_docker
     write_env
-    docker compose run --rm evaluate "$@"
+    status=0
+    docker compose run --rm --build evaluate "$@" || status=$?
+    # The reports are kept in a Docker volume. This copies them all to where you can read them.
+    mkdir -p evaluation/results
+    docker compose run --rm --no-deps -T --entrypoint tar evaluate \
+      -C /data/workspaces/results -cf - . 2>/dev/null | tar -xf - -C evaluation/results 2>/dev/null || true
+    [ "$status" -ne 0 ] || echo "On this computer the reports are in ./evaluation/results"
+    exit "$status"
     ;;
   backup)
     need_docker
@@ -106,6 +115,19 @@ case "$command" in
     docker compose exec -T postgres pg_dump -U devforce -Fc devforce > "$target/database.dump"
     docker compose exec -T api tar -C /data/workspaces -czf - . > "$target/workspaces.tar.gz"
     echo "Saved in $target. Your keys are only in .env, which is not included."
+    ;;
+  uninstall)
+    need_docker
+    echo "This deletes every project, account and setting of DevForce AI on this computer. It cannot be undone."
+    echo "The .env file, ./imports and ./backups stay."
+    printf 'Type "delete" to go on: '
+    read -r answer
+    [ "$answer" = "delete" ] || { echo "Nothing was deleted."; exit 1; }
+    docker rm --force --volumes buildx_buildkit_devforce-builder0 >/dev/null 2>&1 || true
+    docker compose --profile evaluate down --volumes --remove-orphans
+    # Volumes with installed packages, and the state of the image builder.
+    docker volume ls --quiet --filter label=devforce.sandbox=1 | xargs -n 20 docker volume rm >/dev/null 2>&1 || true
+    docker volume rm buildx_buildkit_devforce-builder0_state >/dev/null 2>&1 || true
     ;;
   *)
     usage
