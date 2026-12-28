@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
+import threading
+import time
+from typing import Any
 
 import psycopg
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -12,22 +14,36 @@ from psycopg_pool import ConnectionPool
 from database.session import psycopg_url
 
 SCHEMA = "checkpoints"
+_OPTIONS: dict[str, Any] = {
+    "autocommit": True,
+    "prepare_threshold": 0,
+    "row_factory": dict_row,
+    "options": f"-c search_path={SCHEMA}",
+}
 
 
-@lru_cache
+_lock = threading.Lock()
+_saver: PostgresSaver | None = None
+
+
 def get_checkpointer() -> PostgresSaver:
-    with psycopg.connect(psycopg_url(), autocommit=True) as connection:
+    global _saver
+    with _lock:
+        if _saver is None:
+            _create_tables()
+            pool = ConnectionPool(psycopg_url(), min_size=1, max_size=12, kwargs=_OPTIONS, open=True)
+            _saver = PostgresSaver(pool)
+        return _saver
+
+
+def _create_tables() -> None:
+    """Several workers may start together, and creating the tables twice at once fails.
+
+    The lock is polled: LangGraph builds indexes concurrently, which waits for every open
+    statement, so a session that sat waiting for the lock would block the one holding it.
+    """
+    with psycopg.connect(psycopg_url(), **_OPTIONS) as connection:
+        while not connection.execute("SELECT pg_try_advisory_lock(7203001) AS ok").fetchone()["ok"]:
+            time.sleep(0.5)
         connection.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}")
-    options = {
-        "autocommit": True, "prepare_threshold": 0, "row_factory": dict_row, "options": f"-c search_path={SCHEMA}",
-    }  # fmt: skip
-    pool = ConnectionPool(psycopg_url(), min_size=1, max_size=12, kwargs=options, open=True)
-    saver = PostgresSaver(pool)
-    # Several workers may start together, and creating the tables is not safe to do twice at once.
-    with pool.connection() as connection:
-        connection.execute("SELECT pg_advisory_lock(7203001)")
-        try:
-            saver.setup()
-        finally:
-            connection.execute("SELECT pg_advisory_unlock(7203001)")
-    return saver
+        PostgresSaver(connection).setup()

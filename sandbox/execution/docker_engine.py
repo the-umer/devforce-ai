@@ -20,6 +20,7 @@ import threading
 import time
 import uuid
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 from sandbox.execution.protocol import (
     AuditSpec,
@@ -328,7 +329,7 @@ def build_and_check_image(spec: ImageSpec, tar: bytes) -> ImageResult:
         built = docker(
             "buildx", "build", "--builder", BUILDER, "--load", "--tag", tag, "--label", LABEL,
             "--build-arg", f"HTTPS_PROXY={EGRESS_PROXY}", "--build-arg", f"https_proxy={EGRESS_PROXY}",
-            *trust,
+            *trust, "--add-host", f"{_egress_host()}={_egress_address()}",
             "--file", str(root / spec.dockerfile), str(root / spec.context),
             timeout=900,
         )  # fmt: skip
@@ -404,6 +405,19 @@ def _trust_extra_ca(dockerfile: Path) -> list[str]:
     folder.mkdir()
     shutil.copy(EXTRA_CA, folder / "ca.pem")
     return ["--build-context", f"devforce-ca={folder}"]
+
+
+def _egress_host() -> str:
+    return str(urlsplit(EGRESS_PROXY).hostname)
+
+
+def _egress_address() -> str:
+    """BuildKit gives RUN steps public name servers, which do not know the proxy, so its address is passed in."""
+    code = "import socket,sys; print(socket.gethostbyname(sys.argv[1]))"
+    found = docker("run", "--rm", "--network", REGISTRY_NETWORK, "--cap-drop", "ALL", "--label", LABEL,
+                   IMAGE, "python", "-c", code, _egress_host())  # fmt: skip
+    _must(found, "the registry proxy cannot be found")
+    return found.stdout.decode().strip()
 
 
 def _create_builder() -> None:

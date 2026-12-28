@@ -240,6 +240,18 @@ class ProjectRepo:
     def log(path: Path, limit: int = 20) -> str:
         return git(["log", f"-{limit}", "--format=%h %an: %s"], path)
 
+    def files(self, branch: str) -> list[str]:
+        return [f for f in git(["ls-tree", "-r", "--name-only", "-z", branch], self.bare).split("\0") if f]
+
+    def read(self, branch: str, file: str) -> str | None:
+        """A file's content, or None. `file` is looked up in the listing, so it can only name a tracked file."""
+        return (
+            git(["cat-file", "blob", f"{branch}:{file}"], self.bare) if file in self.files(branch) else None
+        )
+
+    def branch_diff(self) -> str:
+        return git(["diff", "--no-ext-diff", "--no-textconv", f"{MAIN}...{INTEGRATION}"], self.bare)
+
     def archive(self, target: Path, branch: str = INTEGRATION) -> Path:
         git(["archive", "--format=zip", f"--output={target}", branch], self.bare)
         return target

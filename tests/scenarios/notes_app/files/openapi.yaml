@@ -1,0 +1,36 @@
+openapi: 3.1.0
+info: {title: Notes, version: 1.0.0}
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses: {"200": {description: The service is running}}
+  /notes:
+    get:
+      summary: List notes, newest first
+      responses: {"200": {description: Notes}}
+    post:
+      summary: Create a note
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: "#/components/schemas/NoteInput"}}}
+      responses:
+        "201": {description: The created note}
+        "422": {description: The input is not valid}
+  /notes/{note_id}:
+    parameters:
+      - {name: note_id, in: path, required: true, schema: {type: integer}}
+    get:
+      summary: Read a note
+      responses: {"200": {description: The note}, "404": {description: There is no such note}}
+    delete:
+      summary: Delete a note
+      responses: {"204": {description: Deleted}, "404": {description: There is no such note}}
+components:
+  schemas:
+    NoteInput:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        body: {type: string, maxLength: 10000}

@@ -192,3 +192,12 @@ def test_image_build_steps_cannot_reach_the_internet(sandbox, tmp_path):
     )
     result = sandbox.image(ImageSpec(), tmp_path)
     assert not result.built and "OSError" in result.output, result.output
+
+
+def test_image_build_installs_packages_through_the_registry_proxy(sandbox, tmp_path):
+    (tmp_path / "Dockerfile").write_text(
+        f"FROM python:3.12-slim-bookworm\nRUN echo {tmp_path.name} && pip install --no-cache-dir idna==3.10\n"
+        'CMD ["python", "-c", "import idna"]\n'
+    )
+    result = sandbox.image(ImageSpec(startup_seconds=5), tmp_path)
+    assert result.built, result.output

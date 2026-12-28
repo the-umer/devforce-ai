@@ -38,7 +38,7 @@ log = get_logger("worker")
 MAX_FAILURES = 6
 
 
-@lru_cache
+@lru_cache  # filled before the worker threads start
 def _graphs() -> tuple[Any, Any]:
     saver = get_checkpointer()
     return project_graph.build(saver), task_graph.build(saver)

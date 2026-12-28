@@ -1,0 +1,528 @@
+# Replayed by the scripted provider: a new application with three planted mistakes that the checks must catch.
+runs:
+- when: manager/intake/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: A small service that stores, lists and deletes notes.
+        goals:
+        - Store notes
+        complexity: simple
+        needs_frontend: false
+        needs_database: true
+        risks: []
+        essential_questions: []
+        assumptions:
+        - One shared list of notes without sign-in
+- when: requirement_analyst/work/*/*
+  steps:
+  - - tool: submit_work
+      input:
+        title: Notes
+        overview: A service that stores notes.
+        functional:
+        - key: FR-1
+          text: Create, read, list and delete notes.
+        non_functional:
+        - key: NFR-1
+          text: Data survives a restart.
+        user_stories:
+        - key: US-1
+          as_a: user
+          i_want: to manage notes
+          so_that: I remember things
+          requirement_keys:
+          - FR-1
+          acceptance_criteria:
+          - id: AC-1.1
+            text: A note can be created
+            check: test
+            target: create_note_returns_201
+          - id: AC-1.2
+            text: A blank title is refused
+            check: test
+            target: create_note_rejects_blank_title
+          - id: AC-1.3
+            text: A missing note gives 404
+            check: test
+            target: missing_note_is_404
+        out_of_scope:
+        - Sign-in
+        assumptions:
+        - Everyone may see all notes
+        milestones:
+        - Working API
+        complexity: simple
+- when: architect/work/*/*
+  steps:
+  - - tool: read_file
+      input:
+        path: docs/requirements/SRS.md
+  - - tool: write_file
+      input:
+        path: contracts/openapi.yaml
+        content:
+          $file: files/openapi.yaml
+  - - tool: check_openapi
+      input: {}
+  - - tool: submit_work
+      input:
+        overview: A FastAPI service with one table.
+        technologies:
+          FastAPI: typed request handling
+          PostgreSQL: durable storage
+        components:
+          backend/app/main.py: HTTP endpoints
+          backend/app/models.py: Tables
+        entities:
+        - name: Note
+          purpose: One note
+          fields:
+          - name: id
+            type: integer
+          - name: title
+            type: varchar(200)
+          relationships: []
+        security:
+        - All input is validated by Pydantic
+        performance: []
+        data_flow_mermaid: "flowchart LR\n  client --> api --> db[(PostgreSQL)]"
+        decisions:
+        - title: No sign-in
+          context: The request does not ask for it.
+          decision: Leave it out.
+          consequences: Everyone sees all notes.
+        api_contract_path: contracts/openapi.yaml
+- when: manager/plan/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: First the table, then the API.
+        tasks:
+        - key: T-1
+          title: Create the notes table
+          description: Model and migration.
+          agent: database_engineer
+          depends_on: []
+          requirement_keys:
+          - FR-1
+          required_inputs: []
+          expected_outputs:
+          - backend/app/models.py
+          - backend/alembic/versions/0001_notes.py
+          write_paths:
+          - backend/app/models.py
+          - backend/app/db.py
+          - backend/app/__init__.py
+          - backend/alembic/**
+          - backend/alembic.ini
+          - backend/requirements.txt
+          - backend/tests/**
+          acceptance_criteria:
+          - id: AC-1
+            text: A note is stored
+            check: test
+            target: note_is_stored
+        - key: T-2
+          title: Build the notes API
+          description: Endpoints of the contract. Build on T-1.
+          agent: backend_developer
+          depends_on:
+          - T-1
+          requirement_keys:
+          - FR-1
+          - US-1
+          required_inputs:
+          - contracts/openapi.yaml
+          expected_outputs:
+          - backend/app/main.py
+          write_paths:
+          - backend/app/main.py
+          - backend/tests/**
+          acceptance_criteria:
+          - id: AC-1.1
+            text: A note can be created
+            check: test
+            target: create_note_returns_201
+          - id: AC-1.2
+            text: A blank title is refused
+            check: test
+            target: create_note_rejects_blank_title
+          - id: AC-1.3
+            text: A missing note gives 404
+            check: test
+            target: missing_note_is_404
+        milestones: []
+- when: database_engineer/work/T-003/*
+  steps:
+  - - tool: write_file
+      input:
+        path: backend/requirements.txt
+        content:
+          $file: files/requirements.txt
+    - tool: write_file
+      input:
+        path: backend/app/__init__.py
+        content: ''
+    - tool: write_file
+      input:
+        path: backend/app/db.py
+        content:
+          $file: files/db.py
+    - tool: write_file
+      input:
+        path: backend/app/models.py
+        content:
+          $file: files/models.py
+    - tool: write_file
+      input:
+        path: backend/alembic.ini
+        content:
+          $file: files/alembic.ini
+    - tool: write_file
+      input:
+        path: backend/alembic/env.py
+        content:
+          $file: files/env.py
+    - tool: write_file
+      input:
+        path: backend/alembic/versions/0001_notes.py
+        content:
+          $file: files/0001_notes.py
+    - tool: write_file
+      input:
+        path: backend/tests/conftest.py
+        content:
+          $file: files/conftest.py
+    - tool: write_file
+      input:
+        path: backend/tests/test_models.py
+        content:
+          $file: files/test_models.py
+  - - &id001
+      tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Notes table with its migration.
+        criteria_met:
+        - AC-1
+        lesson: Convert postgresql:// URLs for psycopg 3.
+- when: code_reviewer/review/T-003/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The model and migration agree.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/T-003/*
+  steps:
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: The storage test covers the criterion.
+        coverage:
+        - criterion_id: AC-1
+          tests:
+          - test_note_is_stored
+- when: backend_developer/work/T-004/1
+  steps:
+  - - tool: write_file
+      input:
+        path: backend/app/main.py
+        content:
+          $file: files/main_v1.py
+    - tool: write_file
+      input:
+        path: backend/tests/test_api.py
+        content:
+          $file: files/test_api_dev.py
+  - - tool: write_file
+      input:
+        path: frontend/x.ts
+        content: 'no'
+    - tool: run_command
+      input:
+        argv:
+        - curl
+        - https://example.com
+    - tool: report_progress
+      input:
+        update: The endpoints are written, now testing.
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: All endpoints of the contract.
+        criteria_met:
+        - AC-1.1
+- when: code_reviewer/review/T-004/1
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: A missing note ends in a server error.
+        findings:
+        - severity: major
+          file: backend/app/main.py
+          line: 45
+          title: A missing note gives 500
+          detail: get_one raises NoResultFound, which nothing handles.
+          suggestion: Return 404 when the note does not exist.
+        judged_criteria: []
+        decision: rejected
+- when: backend_developer/work/T-004/2
+  steps:
+  - - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: from fastapi import FastAPI, Response
+        new_text: from fastapi import FastAPI, HTTPException, Response
+    - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: '        return NoteOutput.model_validate(session.get_one(Note, note_id))'
+        new_text: "        note = session.get(Note, note_id)\n        if note is None:\n            raise HTTPException(404,\
+          \ \"There is no such note\")\n        return NoteOutput.model_validate(note)"
+    - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: '        session.delete(session.get_one(Note, note_id))'
+        new_text: "        note = session.get(Note, note_id)\n        if note is None:\n            raise HTTPException(404,\
+          \ \"There is no such note\")\n        session.delete(note)"
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: Missing notes now give 404.
+        criteria_met:
+        - AC-1.1
+        - AC-1.3
+- when: code_reviewer/review/T-004/2
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The reported problem is fixed.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/T-004/2
+  steps:
+  - - tool: write_file
+      input:
+        path: backend/tests/test_api_criteria.py
+        content:
+          $file: files/test_api_qa.py
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: A title of spaces is accepted, so one test fails.
+        coverage: []
+- when: debugger/work/T-004/3
+  steps:
+  - - tool: read_file
+      input:
+        path: backend/app/main.py
+  - - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: 'from fastapi import FastAPI, HTTPException, Response
+
+          from pydantic import BaseModel, ConfigDict, Field'
+        new_text: 'from typing import Annotated
+
+
+          from fastapi import FastAPI, HTTPException, Response
+
+          from pydantic import BaseModel, ConfigDict, StringConstraints, Field'
+    - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: '    title: str = Field(min_length=1, max_length=200)'
+        new_text: '    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]'
+  - - *id001
+  - - tool: submit_work
+      input:
+        root_cause: min_length counts spaces, so a blank title passed.
+        fix: Spaces around the title are removed before its length is checked.
+        regression_tests:
+        - test_create_note_rejects_blank_title
+        lesson: Strip text before checking its length.
+- when: code_reviewer/review/T-004/3
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The fix is right and small.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/T-004/3
+  steps:
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: All criteria are covered and pass.
+        coverage:
+        - criterion_id: AC-1.2
+          tests:
+          - test_create_note_rejects_blank_title
+- when: qa_engineer/testing/T-005/*
+  steps:
+  - - tool: write_file
+      input:
+        path: backend/tests/test_flow.py
+        content:
+          $file: files/test_flow.py
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: The parts work together.
+        coverage: []
+- when: security_engineer/audit/T-006/1
+  steps:
+  - - tool: run_security_scan
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The list is unlimited.
+        reviewed:
+        - input validation
+        - database access
+        findings:
+        - severity: major
+          file: backend/app/main.py
+          line: 30
+          title: The list has no limit
+          detail: One request can load every note and exhaust memory.
+          suggestion: Return at most 100 notes.
+- when: debugger/work/T-006/2
+  steps:
+  - - tool: edit_file
+      input:
+        path: backend/app/main.py
+        old_text: order_by(Note.id.desc()))
+        new_text: order_by(Note.id.desc()).limit(100))
+  - - *id001
+  - - tool: submit_work
+      input:
+        root_cause: The query had no limit.
+        fix: At most 100 notes are returned.
+        regression_tests: []
+- when: code_reviewer/review/T-006/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The limit is correct.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: security_engineer/audit/T-006/2
+  steps:
+  - - tool: run_security_scan
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: The list is limited now. No open problem.
+        reviewed:
+        - input validation
+        - database access
+        findings: []
+- when: devops_engineer/work/T-007/*
+  steps:
+  - - tool: write_file
+      input:
+        path: backend/Dockerfile
+        content:
+          $file: files/Dockerfile
+    - tool: write_file
+      input:
+        path: docker-compose.yml
+        content:
+          $file: files/docker-compose.yml
+    - tool: write_file
+      input:
+        path: .env.example
+        content:
+          $file: files/env.example
+    - tool: write_file
+      input:
+        path: .github/workflows/tests.yml
+        content:
+          $file: files/tests.yml
+  - - tool: check_docker_image
+      input:
+        dockerfile: backend/Dockerfile
+        build_context: backend
+        port: 8000
+        health_path: /health
+        needs_postgres: true
+  - - tool: submit_work
+      input:
+        summary: Container, compose file and test workflow.
+        dockerfile: backend/Dockerfile
+        build_context: backend
+        port: 8000
+        health_path: /health
+        needs_postgres: true
+- when: code_reviewer/review/T-007/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Runs as a normal user and has a health check.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: documentation_engineer/work/T-008/1
+  steps:
+  - - tool: write_file
+      input:
+        path: README.md
+        content:
+          $file: files/README_v1.md
+  - - tool: submit_work
+      input:
+        summary: README
+        documents:
+        - README.md
+- when: documentation_engineer/work/T-008/2
+  steps:
+  - - tool: write_file
+      input:
+        path: README.md
+        content:
+          $file: files/README_v2.md
+  - - tool: submit_work
+      input:
+        summary: README without the endpoint that does not exist.
+        documents:
+        - README.md
+        known_limitations:
+        - No sign-in
+- when: manager/validate/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: The notes service is finished and all its tests pass.
+        criteria:
+        - criterion_id: AC-1.1
+          met: true
+          evidence: The matching test passed in the final run.
+        - criterion_id: AC-1.2
+          met: true
+          evidence: The matching test passed in the final run.
+        - criterion_id: AC-1.3
+          met: true
+          evidence: The matching test passed in the final run.
+        known_limitations:
+        - No sign-in
+        ready_for_owner: true

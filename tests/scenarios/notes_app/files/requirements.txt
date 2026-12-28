@@ -1,0 +1,8 @@
+fastapi==0.170.1
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]
+uvicorn==0.*
+httpx
+pytest
+pytest-cov

@@ -1,0 +1,93 @@
+# A bug report. The first reproduction test does not fail, so it is sent back.
+runs:
+- when: manager/intake/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: Adding stock twice loses the first quantity.
+        essential_questions: []
+        goals:
+        - Low stock
+        complexity: simple
+        needs_frontend: false
+        needs_database: false
+        risks: []
+        assumptions: []
+- when: qa_engineer/work/T-001/1
+  steps:
+  - - tool: write_file
+      input:
+        path: tests/test_add_twice.py
+        content: "from inventory.stock import Stock\n\n\ndef test_adding_twice_sums():\n    stock = Stock()\n    stock.add(\"\
+          bolt\", 5)\n    assert stock.quantity(\"bolt\") == 5\n"
+  - - &id001
+      tool: run_tests
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: add() overwrites the quantity.
+        reproduced: true
+        failing_tests:
+        - test_adding_twice_sums
+        suspected_files:
+        - inventory/stock.py
+        root_cause_hypothesis: add() assigns instead of adding.
+- when: qa_engineer/work/T-001/2
+  steps:
+  - - tool: write_file
+      input:
+        path: tests/test_add_twice.py
+        content: "from inventory.stock import Stock\n\n\ndef test_adding_twice_sums():\n    stock = Stock()\n    stock.add(\"\
+          bolt\", 5)\n    stock.add(\"bolt\", 2)\n    assert stock.quantity(\"bolt\") == 7\n"
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: add() overwrites the quantity.
+        reproduced: true
+        failing_tests:
+        - test_adding_twice_sums
+        suspected_files:
+        - inventory/stock.py
+        root_cause_hypothesis: add() assigns instead of adding.
+- when: debugger/work/T-002/*
+  steps:
+  - - tool: edit_file
+      input:
+        path: inventory/stock.py
+        old_text: '        self._items[name] = quantity'
+        new_text: '        self._items[name] = self._items.get(name, 0) + quantity'
+  - - *id001
+  - - tool: submit_work
+      input:
+        root_cause: Stock.add assigned the new quantity over the old one.
+        fix: It now adds to the existing quantity.
+        regression_tests:
+        - test_adding_twice_sums
+- when: code_reviewer/review/*/*
+  steps:
+  - - tool: git_diff
+      input: {}
+  - - tool: submit_work
+      input:
+        summary: Fixes the cause.
+        findings: []
+        judged_criteria: []
+        decision: approved
+- when: qa_engineer/testing/T-002/*
+  steps:
+  - - *id001
+  - - tool: submit_work
+      input:
+        summary: The reproduction test passes.
+        coverage: []
+- when: manager/validate/-/*
+  steps:
+  - - tool: submit_work
+      input:
+        summary: 'Fixed: stock now adds up.'
+        criteria:
+        - criterion_id: AC-1
+          met: true
+          evidence: test_adding_twice_sums passed
+        known_limitations: []
+        ready_for_owner: true
