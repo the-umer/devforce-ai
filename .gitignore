@@ -16,3 +16,4 @@ data/
 evaluation/results/*.local.json
 test-results/
 playwright-report/
+sandbox/docker/extra-ca.crt

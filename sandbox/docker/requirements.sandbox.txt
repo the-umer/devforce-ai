@@ -1,0 +1,26 @@
+# Preinstalled in the sandbox, so common projects need no download.
+fastapi==0.170.1
+uvicorn==0.*
+pydantic==2.14.4
+pydantic-settings
+email-validator
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]
+httpx
+python-multipart
+pyjwt
+argon2-cffi
+bcrypt
+pyyaml
+jinja2
+pytest
+pytest-asyncio
+pytest-cov
+anyio
+ruff
+mypy
+bandit
+pip-audit
+semgrep
+openapi-spec-validator

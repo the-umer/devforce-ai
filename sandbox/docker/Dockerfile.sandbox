@@ -1,0 +1,30 @@
+# The one image that agent code runs in: Python, Node.js, PostgreSQL and the checkers.
+# It contains no secrets and is always started without network access.
+FROM python:3.12-slim-bookworm AS python
+FROM node:22-bookworm-slim AS node
+
+FROM postgres:17-bookworm
+COPY --from=python /usr/local/bin /opt/python/bin
+COPY --from=python /usr/local/lib /opt/python/lib
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && echo /opt/python/lib > /etc/ld.so.conf.d/python.conf && ldconfig
+ENV PATH=/opt/python/bin:/usr/lib/postgresql/17/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PYTHONHOME=/opt/python PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
+    NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false
+# extra-ca.crt is optional: put your company's root certificate there if its proxy inspects TLS.
+COPY requirements.sandbox.txt extra-ca.cr[t] /opt/devforce/
+RUN cat "$(python -c 'import pip._vendor.certifi as c; print(c.where())')" /opt/devforce/extra-ca.cr[t] \
+      > /opt/devforce/ca-bundle.pem 2>/dev/null || true
+ENV SSL_CERT_FILE=/opt/devforce/ca-bundle.pem PIP_CERT=/opt/devforce/ca-bundle.pem \
+    REQUESTS_CA_BUNDLE=/opt/devforce/ca-bundle.pem NODE_EXTRA_CA_CERTS=/opt/devforce/ca-bundle.pem
+RUN python -m pip install --no-cache-dir --only-binary :all: -r /opt/devforce/requirements.sandbox.txt
+COPY check_requirements.py semgrep-rules.yml /opt/devforce/
+COPY with-postgres.sh /usr/local/bin/with-postgres
+RUN chmod 0755 /usr/local/bin/with-postgres && useradd --uid 10001 --create-home sandbox
+USER 10001:10001
+WORKDIR /work
+ENTRYPOINT []
+CMD ["sleep", "60"]
