@@ -190,6 +190,9 @@ def check(state: ProjectState) -> ProjectState:
                 return {"route": "end"}
             project.plan = {**project.plan, "without": sorted(accepted | {t.key for t in new})}
             _drop_dependents(session, project, tasks, new)
+        built = [t for t in project_tasks(session, project.id) if t.phase == TaskPhase.IMPLEMENTATION]
+        if project.workflow != WorkflowType.DEBUG and built and all(t.outcome for t in built):
+            reach_milestone(session, project, 2)
         if any(not t.outcome for t in project_tasks(session, project.id)):
             return {"route": "hold"}
         if state["waiting_for"] == "planning":

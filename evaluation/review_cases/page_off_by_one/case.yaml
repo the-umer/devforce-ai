@@ -1,0 +1,4 @@
+defects:
+- file: service.py
+  line: 10
+  what: The first page is skipped

@@ -136,8 +136,8 @@ def check_code(gate: GateInput, evidence: Evidence, changed: list[str], *, tests
         _type_check(gate, evidence, python)
     if any("alembic" in f or "migrations/" in f for f in changed):
         _check_migrations(gate, evidence)
-    for folder in sorted({_folder_with(gate.root, f, "package.json") for f in changed} - {None}):
-        _check_frontend(gate, evidence, str(folder))
+    for folder in sorted({p for f in changed if (p := _folder_with(gate.root, f, "package.json"))}):
+        _check_frontend(gate, evidence, folder)
     run_suites(gate, evidence, required=tests_required and bool(python))
 
 
@@ -215,7 +215,7 @@ def _check_frontend(gate: GateInput, evidence: Evidence, folder: str) -> None:
     except (ValueError, AttributeError, DependencyFailure, SandboxRejected) as error:
         evidence.add(f"Dependencies of {folder} install", False, str(error))
         return
-    options = {"cwd": folder, "profile": "node", "node_deps": deps, "node_dir": folder}
+    options: dict[str, Any] = {"cwd": folder, "profile": "node", "node_deps": deps, "node_dir": folder}
     if (gate.root / folder / "tsconfig.json").is_file():
         _command(
             gate, evidence, f"Type check in {folder}", ["npx", "--no-install", "tsc", "--noEmit"], **options

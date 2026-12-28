@@ -1,0 +1,4 @@
+defects:
+- file: service.py
+  line: 10
+  what: user_id is ignored, so anyone can read any invoice

@@ -1,0 +1,5 @@
+defects:
+- file: service.py
+  line: 10
+  what: 'Two commits: money is lost if the second part fails, and the balance is not
+    checked'

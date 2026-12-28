@@ -1,0 +1,8 @@
+fastapi
+sqlalchemy
+psycopg[binary]
+httpx
+pytest
+pytest-cov
+pyjwt
+argon2-cffi

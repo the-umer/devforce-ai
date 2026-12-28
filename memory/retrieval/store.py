@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from functools import lru_cache
+from typing import Any
 
 from qdrant_client import QdrantClient, models
 from sqlalchemy import func, select
@@ -112,7 +113,7 @@ def search(
     embedder = get_embedder() if client else None
     if client and embedder:
         try:
-            must = [
+            must: list[Any] = [
                 models.FieldCondition(key="owner_id", match=models.MatchValue(value=str(owner_id))),
                 models.FieldCondition(key="project_id", match=models.MatchValue(value=str(project_id))),
             ]

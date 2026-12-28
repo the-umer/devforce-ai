@@ -1,0 +1,17 @@
+title: Cancel a booking
+type: feature addition to an existing repository
+workflow: modify_repo
+hidden_tests_folder: .
+expected_agents:
+- backend_developer
+requirements:
+- name: cancel
+  pattern: cancel
+- name: only the booker
+  pattern: only|permission
+- name: unknown booking
+  pattern: not exist|unknown|LookupError|already
+request: |
+  Add a way to cancel bookings: Calendar.cancel(booking, person).
+  Only the person who made the booking may cancel it. Anyone else gets a PermissionError.
+  Cancelling a booking that does not exist, or was cancelled before, raises a LookupError. After cancelling, the room is free again.

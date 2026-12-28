@@ -1,0 +1,19 @@
+title: Unit converter API
+type: simple REST API
+workflow: new_app
+hidden_tests_folder: backend
+expected_agents:
+- backend_developer
+requirements:
+- name: conversion
+  pattern: convert
+- name: unknown unit
+  pattern: unknown|unsupported|invalid unit
+- name: absolute zero
+  pattern: absolute zero
+request: |
+  Build a small REST API that converts temperatures. No interface and no database.
+    The backend lives in backend/. Its application object is app.main:app (FastAPI). GET /health returns 200.
+  GET /convert?value=<number>&from=<unit>&to=<unit> returns {"value": <number>, "unit": "<to>"}.
+  Units are "celsius", "fahrenheit" and "kelvin". An unknown unit gives 422.
+  A temperature below absolute zero gives 422.

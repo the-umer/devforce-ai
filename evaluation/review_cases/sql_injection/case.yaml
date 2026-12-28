@@ -1,0 +1,4 @@
+defects:
+- file: service.py
+  line: 9
+  what: SQL is built from input

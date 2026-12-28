@@ -1,0 +1,25 @@
+title: Sign-in service
+type: authentication system
+workflow: new_app
+hidden_tests_folder: backend
+expected_agents:
+- database_engineer
+- backend_developer
+requirements:
+- name: registration
+  pattern: regist
+- name: sign-in
+  pattern: log ?in|sign.?in
+- name: passwords hashed
+  pattern: hash
+- name: invalid token
+  pattern: 401|token
+- name: duplicate email
+  pattern: 409|already|unique|duplicate
+request: |
+  Build the backend of a sign-in service. No interface.
+    The backend lives in backend/. Its application object is app.main:app (FastAPI). GET /health returns 200. Data is stored in PostgreSQL through DATABASE_URL. The schema is created by Alembic migrations with backend/alembic.ini.
+  POST /auth/register takes email and password (at least 8 characters) and returns 201 with id and email. An email in use gives 409.
+  POST /auth/login takes email and password and returns {"access_token": ..., "token_type": "bearer"}. Wrong credentials give 401.
+  GET /auth/me returns the signed-in user's id and email. The token is sent as "Authorization: Bearer <token>". Without a valid token, 401.
+  The signing secret comes from the environment variable JWT_SECRET. Never return or store a readable password.

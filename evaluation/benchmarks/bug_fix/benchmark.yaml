@@ -1,0 +1,10 @@
+title: Overlapping bookings
+type: existing repository bug fix
+workflow: debug
+hidden_tests_folder: .
+expected_agents:
+- debugger
+requirements: []
+request: |
+  Two people were booked into the same room at the same time. Ada had the Blue room from 10 to 12.
+  Later Bob could book the Blue room from 9 to 11, although the times overlap. It should have been refused with "the room is taken".

@@ -40,7 +40,7 @@ class AnthropicProvider:
                     for t in tools
                 ],  # type: ignore[misc]
                 thinking={"type": "adaptive"},
-                output_config={"effort": effort},  # type: ignore[typeddict-item]
+                output_config={"effort": effort},  # type: ignore[arg-type]
                 cache_control={"type": "ephemeral"},
                 # If a safety classifier declines, another model answers the same request.
                 betas=["server-side-fallback-2026-07-01"],

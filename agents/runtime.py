@@ -312,8 +312,8 @@ def _read_submission(run: AgentRun, payload: Any) -> tuple[dict[str, Any] | None
     try:
         parsed = run.output.model_validate(payload)
     except ValidationError as error:
-        problems = "\n".join(f"- {'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:20])
-        return None, f"Not accepted. The report does not have the required form:\n{problems}"
+        found = "\n".join(f"- {'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:20])
+        return None, f"Not accepted. The report does not have the required form:\n{found}"
     if problems := run.validate(parsed):
         return None, "Not accepted:\n" + "\n".join(f"- {p}" for p in problems[:30])
     return parsed.model_dump(mode="json"), ""

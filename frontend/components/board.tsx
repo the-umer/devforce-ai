@@ -9,11 +9,14 @@ const COLUMNS = ["backlog", "pending", "assigned", "in_progress", "under_review"
 
 export function Board({ tasks, showProject = false }: { tasks: Task[]; showProject?: boolean }) {
   const name = useAgentName();
+  const sorted = [...tasks].sort((a, b) => a.project_name.localeCompare(b.project_name) || a.key.localeCompare(b.key));
+  // Empty columns stay visible but narrow, so that the board usually fits the screen.
+  const widths = COLUMNS.map((c) => (tasks.some((t) => t.status === c) ? "minmax(10.5rem, 1fr)" : "5.25rem")).join(" ");
   return (
     <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
-      <div className="grid min-w-[88rem] grid-cols-8 gap-3">
+      <div className="grid min-w-max gap-2" style={{ gridTemplateColumns: widths }}>
         {COLUMNS.map((column) => {
-          const items = tasks.filter((t) => t.status === column);
+          const items = sorted.filter((t) => t.status === column);
           return (
             <section key={column} aria-label={words(column)} className="min-w-0">
               <h3 className="mb-2 flex justify-between px-1 text-xs font-medium text-soft"><span>{words(column)}</span><span>{items.length}</span></h3>

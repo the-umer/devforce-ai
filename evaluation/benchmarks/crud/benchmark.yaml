@@ -1,0 +1,26 @@
+title: Contact book
+type: CRUD application
+workflow: new_app
+hidden_tests_folder: backend
+expected_agents:
+- database_engineer
+- backend_developer
+requirements:
+- name: create
+  pattern: creat
+- name: search
+  pattern: search|filter
+- name: unique email
+  pattern: unique|duplicate|already
+- name: missing gives 404
+  pattern: 404|not found|missing
+- name: sorted
+  pattern: sort|order
+request: |
+  Build the backend of a contact book. No interface and no sign-in.
+    The backend lives in backend/. Its application object is app.main:app (FastAPI). GET /health returns 200. Data is stored in PostgreSQL through DATABASE_URL. The schema is created by Alembic migrations with backend/alembic.ini.
+  A contact has a name (required, at most 100 characters), an email (required, valid, unique) and an optional phone.
+  POST /contacts creates one and returns 201 with its id. GET /contacts lists them, sorted by name.
+  GET, PUT and DELETE /contacts/{id} read, replace and delete one. DELETE returns 204.
+  A missing contact gives 404, invalid input 422, and an email that is already used 409.
+  GET /contacts?search=<text> returns only contacts whose name contains the text, ignoring case.

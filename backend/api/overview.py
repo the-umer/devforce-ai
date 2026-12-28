@@ -109,7 +109,7 @@ def list_agents(session: Db, user: Owner) -> list[AgentOut]:
         .where(mine, Task.active_agent.is_not(None), Task.lease_expires_at > utcnow())
     )
     for agent, task_id, key, title, project in session.execute(running):
-        working.setdefault(agent, []).append(
+        working.setdefault(str(agent), []).append(
             {"task_id": str(task_id), "key": key, "title": title, "project": project}
         )
     length = func.extract("epoch", TaskAssignment.ended_at - TaskAssignment.created_at)

@@ -27,6 +27,7 @@ from agents.contracts import (
     TestingReport,
 )
 from agents.registry import AGENTS
+from agents.runtime import RunOutcome
 from backend.approvals.service import last_comment, latest_for_action, request_approval
 from backend.tasks.service import (
     assign,
@@ -299,6 +300,27 @@ def _record_evidence(state: TaskState, stage: str, found: gates.Evidence, root: 
 # --- review ------------------------------------------------------------------------
 
 
+def ask_reviewer(project: Project, task: Task, root: Path, message: str) -> RunOutcome:
+    """The evaluation uses this too, so that it measures the reviewer that projects get."""
+    judged = {c["id"] for c in task.acceptance_criteria if c["check"] == "judgement"}
+
+    def problems(report: ReviewReport) -> list[str]:
+        missing = judged - {v.criterion_id for v in report.judged_criteria}
+        serious = [f for f in report.findings if f.severity != "minor"]
+        return [
+            *([f"Give a verdict for: {', '.join(sorted(missing))}"] if missing else []),
+            *(f"There is no file '{f.file}'." for f in report.findings if not (root / f.file).exists()),
+            *(["A critical or major finding means the decision is 'rejected'."] if serious and report.decision == "approved" else []),
+            *(["Explain a rejection with at least one finding."] if report.decision == "rejected" and not report.findings
+              and all(v.met for v in report.judged_criteria) else []),
+        ]  # fmt: skip
+
+    return run(
+        project, task, AgentKey.CODE_REVIEWER, "review", message, run_id=_run_id(task, "review"), root=root,
+        base_commit=task.base_commit or "", validate=problems,
+    )  # fmt: skip
+
+
 def review(state: TaskState) -> TaskState:
     with session_scope() as session:
         project, task = project_and_task(session, state["task_id"])
@@ -314,23 +336,7 @@ def review(state: TaskState) -> TaskState:
             "Start with git_diff.",
         ])  # fmt: skip
     root = ProjectRepo.for_project(project.id).task_dir(task.key)
-    judged = {c["id"] for c in task.acceptance_criteria if c["check"] == "judgement"}
-
-    def problems(report: ReviewReport) -> list[str]:
-        missing = judged - {v.criterion_id for v in report.judged_criteria}
-        serious = [f for f in report.findings if f.severity != "minor"]
-        return [
-            *([f"Give a verdict for: {', '.join(sorted(missing))}"] if missing else []),
-            *(f"There is no file '{f.file}'." for f in report.findings if not (root / f.file).exists()),
-            *(["A critical or major finding means the decision is 'rejected'."] if serious and report.decision == "approved" else []),
-            *(["Explain a rejection with at least one finding."] if report.decision == "rejected" and not report.findings
-              and all(v.met for v in report.judged_criteria) else []),
-        ]  # fmt: skip
-
-    outcome = run(
-        project, task, AgentKey.CODE_REVIEWER, "review", message, run_id=_run_id(task, "review"), root=root,
-        base_commit=task.base_commit or "", validate=problems,
-    )  # fmt: skip
+    outcome = ask_reviewer(project, task, root, message)
     if outcome.kind == "waiting":
         return _wait(outcome.approval_id, "review")
     if outcome.kind == "failed":
@@ -601,7 +607,9 @@ def _remember_result(session, project: Project, task: Task) -> None:
         spec = RequirementSpec.model_validate(payload)
         project.spec = payload
         project.complexity = spec.complexity
-        rows = [(r.key, "functional", r.text, []) for r in spec.functional]
+        rows: list[tuple[str, str, str, list[Any]]] = [
+            (r.key, "functional", r.text, []) for r in spec.functional
+        ]
         rows += [(r.key, "non_functional", r.text, []) for r in spec.non_functional]
         rows += [
             (

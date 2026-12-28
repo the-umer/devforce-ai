@@ -50,7 +50,7 @@ include = ["backend*", "agents*", "orchestration*", "tools*", "memory*", "databa
 [tool.ruff]
 line-length = 110
 target-version = "py312"
-extend-exclude = ["frontend", "evaluation/benchmarks"]
+extend-exclude = ["frontend", "evaluation/benchmarks", "evaluation/review_cases"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "B", "UP", "S"]

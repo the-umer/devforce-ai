@@ -60,7 +60,7 @@ class Worker:
         self.name = name or f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:6]}"
         self.lease = get_settings().task_lease_seconds
         self.stopping = threading.Event()
-        self._held: set[tuple[type, uuid.UUID]] = set()
+        self._held: set[tuple[type[Task] | type[Project], uuid.UUID]] = set()
         self._lock = threading.Lock()
 
     # --- One piece of work ---------------------------------------------------------
@@ -83,7 +83,14 @@ class Worker:
             return True
         return False
 
-    def _run(self, kind: type, item_id: uuid.UUID, graph: Any, thread: str, first: dict[str, Any]) -> None:
+    def _run(
+        self,
+        kind: type[Task] | type[Project],
+        item_id: uuid.UUID,
+        graph: Any,
+        thread: str,
+        first: dict[str, Any],
+    ) -> None:
         with self._lock:
             self._held.add((kind, item_id))
         try:
@@ -104,7 +111,7 @@ class Worker:
             with self._lock:
                 self._held.discard((kind, item_id))
 
-    def _release(self, kind: type, item_id: uuid.UUID) -> None:
+    def _release(self, kind: type[Task] | type[Project], item_id: uuid.UUID) -> None:
         with session_scope() as session:
             session.execute(
                 update(kind)
@@ -112,10 +119,12 @@ class Worker:
                 .values(lease_owner=None, lease_expires_at=None, provider_failures=0)
             )
 
-    def _failed(self, kind: type, item_id: uuid.UUID, reason: str, *, final: bool) -> None:
+    def _failed(
+        self, kind: type[Task] | type[Project], item_id: uuid.UUID, reason: str, *, final: bool
+    ) -> None:
         """Try again later. After several failures, or if waiting cannot help, pause and tell the owner."""
         with session_scope() as session:
-            item = session.get_one(kind, item_id, with_for_update=True)
+            item: Any = session.get_one(kind, item_id, with_for_update=True)
             if item.lease_owner != self.name:
                 return
             item.lease_owner = item.lease_expires_at = None

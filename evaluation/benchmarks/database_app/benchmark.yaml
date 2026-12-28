@@ -1,0 +1,25 @@
+title: Warehouse transfers
+type: database-backed application
+workflow: new_app
+hidden_tests_folder: backend
+expected_agents:
+- database_engineer
+- backend_developer
+requirements:
+- name: transfer
+  pattern: transfer
+- name: not enough stock
+  pattern: insufficient|not enough|more than|exceed
+- name: concurrency
+  pattern: concurren|simultaneous|same moment|same time|race|lock|parallel
+- name: stock per warehouse
+  pattern: stock
+request: |
+  Build the backend of a stock system. No interface and no sign-in.
+    The backend lives in backend/. Its application object is app.main:app (FastAPI). GET /health returns 200. Data is stored in PostgreSQL through DATABASE_URL. The schema is created by Alembic migrations with backend/alembic.ini.
+  POST /warehouses with a name creates a warehouse (201, returns id). POST /products with a name creates a product (201, returns id).
+  POST /stock with warehouse_id, product_id and quantity (1 or more) adds stock and returns 201.
+  POST /transfers with product_id, from_warehouse_id, to_warehouse_id and quantity moves stock and returns 201.
+  A transfer of more than is there gives 409 and changes nothing. The same warehouse on both sides gives 422. Unknown ids give 404.
+  GET /warehouses/{id}/stock returns a list of {"product_id", "quantity"} for products with a quantity above zero.
+  Two transfers at the same moment must never make a quantity negative.
