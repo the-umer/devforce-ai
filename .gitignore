@@ -13,7 +13,10 @@ next-env.d.ts
 htmlcov/
 data/
 *.egg-info/
-evaluation/results/*.local.json
+evaluation/results/rehearsal-*
 test-results/
 playwright-report/
 sandbox/docker/extra-ca.crt
+/imports/*
+!/imports/.gitkeep
+backups/

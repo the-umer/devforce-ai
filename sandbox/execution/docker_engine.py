@@ -42,7 +42,9 @@ REGISTRY_NETWORK = os.environ.get("SANDBOX_REGISTRY_NETWORK", "devforce-registry
 EGRESS_PROXY = os.environ.get("SANDBOX_EGRESS_PROXY", "http://egress:3128")
 BUILDER = os.environ.get("SANDBOX_BUILDER", "devforce-builder")
 # Optional root certificate for networks whose proxy inspects TLS.
-EXTRA_CA = os.environ.get("SANDBOX_EXTRA_CA_FILE", "")
+_CA_FILE = Path(__file__).parent.parent / "docker/extra-ca.crt"
+EXTRA_CA = os.environ.get("SANDBOX_EXTRA_CA_FILE") or (str(_CA_FILE) if _CA_FILE.is_file() else "")
+KEEP_DEPENDENCY_SETS = 40
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 # Settings that change how the interpreter or the container itself starts.
 _ENV_RESERVED = {"PATH", "PYTHONHOME", "PYTHONPATH", "NODE_OPTIONS", "HOME"}
@@ -101,7 +103,7 @@ class Container:
 
     def __exit__(self, *_: object) -> None:
         with contextlib.suppress(subprocess.TimeoutExpired):
-            docker("rm", "--force", self.name, timeout=30)
+            docker("rm", "--force", "--volumes", self.name, timeout=30)
 
     def upload(self, tar: bytes, target: str = "/work") -> None:
         result = docker(
@@ -224,7 +226,22 @@ def install(spec: InstallSpec, tar: bytes) -> InstallResult:
             docker("volume", "rm", "--force", volume)
             return InstallResult(ok=False, output=output)
         docker("volume", "create", "--label", LABEL, f"{volume}-ready")
+        _drop_old_dependencies()
         return InstallResult(ok=True, deps_id=deps_id, output=output, lockfile=lockfile)
+
+
+def _drop_old_dependencies() -> None:
+    """Keeps the newest sets. One that is in use cannot be removed, and a removed one is installed again."""
+    names = docker("volume", "ls", "--quiet", "--filter", "name=devforce-deps-").stdout.decode().split()
+    sets = [n for n in names if not n.endswith("-ready")]
+    if len(sets) <= KEEP_DEPENDENCY_SETS:
+        return
+    dated = docker("volume", "inspect", "--format", "{{.CreatedAt}} {{.Name}}", *sets).stdout.decode()
+    for line in sorted(dated.splitlines())[:-KEEP_DEPENDENCY_SETS]:
+        name = line.rsplit(" ", 1)[1]
+        # The marker goes first: a set without it counts as not installed.
+        docker("volume", "rm", f"{name}-ready")
+        docker("volume", "rm", name)
 
 
 def _already_installed(requirements: bytes) -> bool:
@@ -384,7 +401,7 @@ def build_and_check_image(spec: ImageSpec, tar: bytes) -> ImageResult:
             built=True, healthy=healthy, status_code=status[0] if status else None, output=output
         )
     finally:
-        docker("rm", "--force", app, database)
+        docker("rm", "--force", "--volumes", app, database)
         docker("network", "rm", network)
         docker("image", "rm", "--force", tag)
 
@@ -455,6 +472,6 @@ def remove_expired() -> int:
     for line in listing.stdout.decode().splitlines():
         name, _, expires = line.partition(" ")
         if expires.isdigit() and int(expires) < now:
-            docker("rm", "--force", name)
+            docker("rm", "--force", "--volumes", name)
             removed += 1
     return removed

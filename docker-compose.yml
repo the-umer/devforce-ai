@@ -1,0 +1,173 @@
+# The whole platform on one computer. Start it with ./devforce start, which writes .env first.
+name: devforce
+
+x-app: &app
+  image: devforce-app
+  build: {context: ., dockerfile: docker/Dockerfile, target: app}
+  init: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  env_file: .env
+  environment: &app-environment
+    DATABASE_URL: postgresql+psycopg://devforce:${POSTGRES_PASSWORD:?run ./devforce start}@postgres:5432/${DEVFORCE_DATABASE:-devforce}
+    REDIS_URL: redis://redis:6379/0
+    QDRANT_URL: http://qdrant:6333
+    RUNNER_URL: http://runner:8090
+    RUNNER_TOKEN: ${RUNNER_TOKEN:?run ./devforce start}
+    WORKSPACE_ROOT: /data/workspaces
+    IMPORT_ROOT: /data/imports
+    FASTEMBED_CACHE_PATH: /data/models
+    # Set by ./devforce demo: replays a written example instead of calling a model.
+    SCRIPTED_SCENARIO: ${DEMO_SCENARIO:-}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: {POSTGRES_USER: devforce, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?run ./devforce start}", POSTGRES_DB: devforce}
+    volumes: [postgres:/var/lib/postgresql/data]
+    networks: [internal]
+    healthcheck: {test: [CMD-SHELL, pg_isready -U devforce -d devforce], interval: 5s, timeout: 3s, retries: 20}
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: [redis-server, --save, "", --appendonly, "no"]
+    networks: [internal]
+    healthcheck: {test: [CMD, redis-cli, ping], interval: 5s, timeout: 3s, retries: 20}
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    restart: unless-stopped
+    environment: {QDRANT__TELEMETRY_DISABLED: "true"}
+    volumes: [qdrant:/qdrant/storage]
+    networks: [internal]
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: [python, -m, database.prepare]
+    networks: [internal]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    <<: *app
+    command: [uvicorn, "backend.api.app:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+    volumes: ["workspaces:/data/workspaces", "./imports:/data/imports:ro"]
+    networks: [internal, outside]
+    depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  worker:
+    <<: *app
+    command: [python, -m, orchestration.worker]
+    stop_grace_period: 30s
+    volumes: ["workspaces:/data/workspaces", "models:/data/models", "./imports:/data/imports:ro"]
+    networks: [internal, outside]
+    depends_on: {migrate: {condition: service_completed_successfully}, redis: {condition: service_healthy}, runner: {condition: service_healthy}}
+    healthcheck:
+      # The worker touches this file while it is able to work.
+      test: [CMD, python, -c, "import os,sys,time; sys.exit(time.time()-os.path.getmtime('/tmp/worker-alive') > 120)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # The one service with access to Docker. It accepts a short list of commands, only from the
+  # API and the worker, and it has no route to the internet, no keys and no database.
+  runner:
+    image: devforce-runner
+    build: {context: ., dockerfile: docker/Dockerfile, target: runner}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp]
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?run ./devforce start}
+      RUNNER_MAX_CONTAINERS: ${RUNNER_MAX_CONTAINERS:-3}
+      DOCKER_CONFIG: /state/docker
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock", "runner:/state"]
+    networks: [internal]
+    depends_on:
+      egress: {condition: service_started}
+      sandbox-image: {condition: service_completed_successfully}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://localhost:8090/health', timeout=8)"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+
+  # Lets dependency installs reach the package registries, and nothing else.
+  egress:
+    image: devforce-app
+    build: {context: ., dockerfile: docker/Dockerfile, target: app}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: [python, -m, sandbox.execution.egress]
+    networks:
+      registry: {aliases: [egress]}
+      outside: {}
+
+  # Only builds the image that agent code runs in, then exits.
+  sandbox-image:
+    image: devforce-sandbox:latest
+    build: {context: sandbox/docker, dockerfile: Dockerfile.sandbox}
+    command: ["true"]
+    network_mode: none
+
+  dashboard:
+    image: devforce-dashboard
+    build: {context: ., dockerfile: docker/Dockerfile.dashboard}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/tmp, /app/.next/cache]
+    ports: ["127.0.0.1:${DASHBOARD_PORT:-3000}:3000"]
+    networks: [internal, outside]
+    depends_on: {api: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:3000/login').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # Used by ./devforce evaluate. It has its own database, so it never mixes with your projects.
+  evaluate:
+    <<: *app
+    profiles: [evaluate]
+    restart: "no"
+    environment:
+      <<: *app-environment
+      DATABASE_URL: postgresql+psycopg://devforce:${POSTGRES_PASSWORD:?run ./devforce start}@postgres:5432/devforce_evaluation
+      REDIS_URL: ""
+      QDRANT_URL: ""
+      IMPORT_ROOT: /data/workspaces/imports
+    entrypoint: [sh, -c, 'mkdir -p "$$IMPORT_ROOT" && python -m database.prepare && exec python -m evaluation.run "$$@"', evaluate]
+    volumes: ["evaluation:/data/workspaces", "./evaluation/results:/app/evaluation/results"]
+    networks: [internal, outside]
+    depends_on: {postgres: {condition: service_healthy}, runner: {condition: service_healthy}}
+
+networks:
+  internal: {internal: true}
+  outside: {}
+  registry: {name: devforce-registry, internal: true}
+
+volumes:
+  postgres:
+  qdrant:
+  workspaces:
+  models:
+  runner:
+  evaluation:

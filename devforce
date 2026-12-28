@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Starts and stops DevForce AI. Works with the bash that comes with macOS.
+set -euo pipefail
+cd "$(dirname "$0")"
+# Docker Compose would prefer values from the terminal over those in .env.
+unset POSTGRES_PASSWORD JWT_SECRET RUNNER_TOKEN RUNNER_MAX_CONTAINERS DASHBOARD_PORT DEMO_SCENARIO DEVFORCE_DATABASE
+
+usage() {
+  cat <<'TEXT'
+Usage: ./devforce <command>
+
+  start      Build and start everything, then print the address
+  demo       The same, with prepared replies instead of a model (free, no key needed)
+  stop       Stop everything and keep all data
+  status     Show what is running
+  logs       Follow the logs (add a service name to see only that one)
+  evaluate   Measure the agents on the benchmark projects (asks before spending money)
+  backup     Save the database and all project files into ./backups
+TEXT
+}
+
+need_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "Docker is not installed. Get Docker Desktop from https://www.docker.com/products/docker-desktop/"
+    exit 1
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    echo "Docker is not running. Start Docker Desktop, wait until it is ready, and try again."
+    exit 1
+  fi
+}
+
+random() { openssl rand -hex 32; }
+
+write_env() {
+  if [ ! -f .env ]; then
+    (umask 077 && sed -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(random)/" \
+      -e "s/^JWT_SECRET=.*/JWT_SECRET=$(random)/" \
+      -e "s/^RUNNER_TOKEN=.*/RUNNER_TOKEN=$(random)/" .env.example > .env)
+    echo "Created .env with random passwords."
+  fi
+}
+
+has_key() { grep -Eq '^(ANTHROPIC|OPENAI)_API_KEY=.+' .env; }
+
+bring_up() {
+  mkdir -p imports evaluation/results
+  echo "Building and starting. The first time takes several minutes."
+  docker compose up --build --detach --quiet-pull --remove-orphans
+  port="$(grep -E '^DASHBOARD_PORT=' .env | cut -d= -f2 || true)"
+  port="${port:-3000}"
+  for _ in $(seq 1 60); do
+    if curl -fs "http://localhost:$port/login" >/dev/null 2>&1; then
+      echo
+      echo "DevForce AI is running at http://localhost:$port"
+      return
+    fi
+    sleep 2
+  done
+  echo "It did not start. See ./devforce status and ./devforce logs"
+  exit 1
+}
+
+command="${1:-}"
+[ $# -gt 0 ] && shift
+case "$command" in
+  start)
+    need_docker
+    write_env
+    bring_up
+    if ! has_key; then
+      echo "There is no model key yet. Add ANTHROPIC_API_KEY to the .env file and run ./devforce start again,"
+      echo "or run ./devforce demo to look around without one."
+    fi
+    ;;
+  demo)
+    need_docker
+    write_env
+    # Its own database: what happens here never mixes with real projects.
+    export DEMO_SCENARIO=tests/scenarios/notes_app/scenario.yaml DEVFORCE_DATABASE=devforce_demo
+    bring_up
+    echo "Demonstration mode: every new project builds the same small notes service. Tools and tests are real."
+    echo "Run ./devforce start to go back to normal."
+    ;;
+  stop)
+    need_docker
+    docker compose stop
+    ;;
+  status)
+    need_docker
+    docker compose ps --all --format 'table {{.Service}}\t{{.Status}}'
+    ;;
+  logs)
+    need_docker
+    docker compose logs --follow --tail 100 "$@"
+    ;;
+  evaluate)
+    need_docker
+    write_env
+    docker compose run --rm evaluate "$@"
+    ;;
+  backup)
+    need_docker
+    target="backups/$(date +%Y%m%d-%H%M%S)"
+    (umask 077 && mkdir -p "$target")
+    docker compose exec -T postgres pg_dump -U devforce -Fc devforce > "$target/database.dump"
+    docker compose exec -T api tar -C /data/workspaces -czf - . > "$target/workspaces.tar.gz"
+    echo "Saved in $target. Your keys are only in .env, which is not included."
+    ;;
+  *)
+    usage
+    [ -z "$command" ] || exit 1
+    ;;
+esac

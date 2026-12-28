@@ -1,3 +1,4 @@
+import os
 import uuid
 
 import pytest
@@ -9,6 +10,7 @@ from database.models.base import Base
 from database.models.enums import TaskPhase
 from database.session import get_engine, session_scope
 from memory.agent_memory.lessons import recent_lessons, save_lesson
+from memory.retrieval import store
 from memory.retrieval.store import remember, search
 
 pytestmark = pytest.mark.postgres
@@ -69,3 +71,39 @@ def test_migrations_and_models_agree(database):
         context = MigrationContext.configure(connection, opts={"compare_type": True})
         differences = [d for d in compare_metadata(context, Base.metadata) if "alembic_version" not in str(d)]
     assert differences == []
+
+
+@pytest.mark.skipif(not os.environ.get("TEST_QDRANT_URL"), reason="TEST_QDRANT_URL is not set")
+def test_vector_search_is_scoped_and_can_be_rebuilt(two_projects, monkeypatch):
+    """The embedding model is replaced by a small stand-in. Qdrant and its filters are real."""
+
+    class Letters:
+        def embed(self, texts):
+            return [
+                [float(t.lower().count(chr(97 + i % 26))) + 0.01 for i in range(store.SIZE)] for t in texts
+            ]
+
+    collection = f"test_{uuid.uuid4().hex}"
+    monkeypatch.setattr(store, "COLLECTION", collection)
+    monkeypatch.setattr(get_settings(), "qdrant_url", os.environ["TEST_QDRANT_URL"])
+    monkeypatch.setattr(store, "get_embedder", Letters)
+    store._qdrant.cache_clear()
+    client = store._qdrant()
+    assert client
+    try:
+        (anna, a), (ben, b) = two_projects
+        with session_scope() as session:
+            remember(session, anna, a, "code", "zebra", f"zzz zebra zoo {KEY}")
+            remember(session, anna, a, "code", "apple", "aaa apple")
+            remember(session, ben, b, "code", "secret zebra", "zzz zebra zoo of Ben")
+        with session_scope() as session:
+            assert [m.key for m in search(session, anna, a, "zzz zebra")] == ["zebra", "apple"]
+            points = client.scroll(collection, limit=10, with_payload=True, with_vectors=False)[0]
+            # The vector store holds no text at all, only numbers and the two IDs.
+            assert len(points) == 3 and all(p.payload.keys() == {"owner_id", "project_id"} for p in points)
+            client.delete(collection, [p.id for p in points])
+            assert store.reindex(session) == 3
+            assert search(session, ben, b, "zzz")[0].key == "secret zebra"
+    finally:
+        client.delete_collection(collection)
+        store._qdrant.cache_clear()

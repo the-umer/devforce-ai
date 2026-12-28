@@ -9,10 +9,12 @@ from __future__ import annotations
 import os
 import signal
 import socket
+import tempfile
 import threading
 import uuid
 from datetime import timedelta
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
@@ -53,6 +55,10 @@ def _continue(graph: Any, thread: str, first: dict[str, Any]) -> None:
         graph.invoke(Command(resume=True), config)
     elif snapshot.next:
         graph.invoke(None, config)
+
+
+# The container health check looks at the age of this file.
+ALIVE = Path(tempfile.gettempdir()) / "worker-alive"
 
 
 class Worker:
@@ -155,6 +161,7 @@ class Worker:
 
     def _renew(self) -> None:
         while not self.stopping.wait(self.lease / 3):
+            ALIVE.touch()
             with self._lock:
                 held = list(self._held)
             try:
@@ -180,6 +187,7 @@ class Worker:
 
     def start(self, threads: int | None = None) -> list[threading.Thread]:
         _graphs()
+        ALIVE.touch()
         running = [threading.Thread(target=self._renew, daemon=True, name="lease")]
         running += [
             threading.Thread(target=self._loop, daemon=True, name=f"work-{i}")
