@@ -9,9 +9,17 @@ import openai
 
 from agents.llm.base import ModelReply, ProviderError, RunInfo, ToolCall, ToolSpec, Usage
 from agents.llm.openrouter_provider import STOPS, OpenRouterProvider, arguments
+from monitoring.logging import get_logger
 
+log = get_logger("nvidia")
 URL = "https://integrate.api.nvidia.com/v1"
+# NVIDIA retires models at short notice. Then the first of these that still runs answers instead.
+_SUBSTITUTES = ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b")
 _GLM_EFFORT = {"low": "low", "medium": "high", "high": "high"}  # everything above: max
+
+
+class _Retired(Exception):
+    pass
 
 
 class NvidiaProvider(OpenRouterProvider):
@@ -20,10 +28,27 @@ class NvidiaProvider(OpenRouterProvider):
     def __init__(self, api_key: str, url: str = URL) -> None:
         super().__init__(api_key, url)
         self._client = self._client.with_options(max_retries=6)  # the limit is per minute
+        self._retired: set[str] = set()
 
-    def complete(
+    def complete(self, *, model: str, info: RunInfo, **request: Any) -> ModelReply:
+        for candidate in dict.fromkeys((model, *_SUBSTITUTES)):
+            if candidate in self._retired:
+                continue
+            try:
+                return self._ask(model=candidate, **request)
+            except _Retired:
+                self._retired.add(candidate)
+                log.warning("model_retired", model=candidate)
+        self._retired.clear()
+        raise ProviderError(
+            f"NVIDIA no longer offers {model} or the models that could replace it. Choose another one with tool calling "
+            "at https://build.nvidia.com/models and set the MODEL_ lines in .env.",
+            retryable=False,
+        )
+
+    def _ask(
         self, *, model: str, system: str, transcript: list[dict[str, Any]], tools: list[ToolSpec],
-        max_output_tokens: int, effort: str, info: RunInfo,
+        max_output_tokens: int, effort: str,
     ) -> ModelReply:  # fmt: skip
         messages = [{"role": "system", "content": system}]
         messages += [item for message in transcript for item in self._messages(message)]
@@ -62,6 +87,8 @@ class NvidiaProvider(OpenRouterProvider):
                         part["name"] = piece.function.name or part["name"]
                         part["arguments"] += piece.function.arguments or ""
         except openai.APIStatusError as error:
+            if error.status_code in (404, 410):
+                raise _Retired from error
             retryable = error.status_code in (408, 409, 429) or error.status_code >= 500
             says = "is not answering" if retryable else "rejected the request"
             raise ProviderError(

@@ -324,7 +324,7 @@ def test_a_run_started_with_gemini_can_go_on_with_openrouter(server):
 
 CLAUDE = ("anthropic:claude-opus-5-6", "anthropic:claude-haiku-5-5")
 GEMINI = ("google:gemini-helium", "google:gemini-3.5-flash-lite")
-NVIDIA = ("nvidia:z-ai/glm-5.3", "nvidia:z-ai/glm-5.3")
+NVIDIA = ("nvidia:nvidia/nemotron-3-ultra-550b-a55b", "nvidia:nvidia/nemotron-3.5-lightning-30b-a3b")
 ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-haiku-5.5")
 
 
@@ -516,6 +516,23 @@ def test_nvidia_errors_say_whether_waiting_helps(server, status, retryable):
     with pytest.raises(ProviderError, match="NVIDIA") as caught:
         ask(provider, "m")
     assert caught.value.retryable is retryable
+
+
+def test_a_retired_nvidia_model_is_replaced(server):
+    seen, answers = server
+    gone = (410, "application/json", b'{"detail": "end of life"}')
+    answers += [gone, pieces({"content": "Hi"}, reason="stop"), pieces({"content": "Hi"}, reason="stop")]
+    provider = nvidia()
+    for _ in range(2):  # the second time it goes straight to the replacement
+        reply = ask(provider, "z-ai/glm-5.3")
+        assert reply.text == "Hi" and reply.model == "nvidia/nemotron-3-ultra-550b-a55b"
+    ultra = "nvidia/nemotron-3-ultra-550b-a55b"
+    assert [body["model"] for _, _, body in seen] == ["z-ai/glm-5.3", ultra, ultra]
+    assert "reasoning_effort" not in seen[1][2]
+    answers += [gone] * 2
+    with pytest.raises(ProviderError, match="no longer offers") as caught:
+        ask(provider, "z-ai/glm-5.3")
+    assert not caught.value.retryable
 
 
 def test_openrouter_prices(server):

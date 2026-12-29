@@ -16,7 +16,7 @@ _DEFAULT_MODELS = {
     "anthropic": ("claude-opus-5-6", "claude-haiku-5-5"),
     "google": ("gemini-helium", "gemini-3.5-flash-lite"),
     "openrouter": ("anthropic/claude-opus-5.6", "anthropic/claude-haiku-5.5"),
-    "nvidia": ("z-ai/glm-5.3", "z-ai/glm-5.3"),
+    "nvidia": ("nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-lightning-30b-a3b"),
 }
 
 
