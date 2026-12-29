@@ -3,8 +3,9 @@ FROM python:3.12-bookworm AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 # Optional: your company's root certificate, if its proxy inspects TLS. See docs/DEVELOPMENT.md.
-COPY sandbox/docker/extra-ca.cr[t] /usr/local/share/ca-certificates/
-RUN update-ca-certificates
+# A pattern that matches nothing is an error on its own, so a file that always exists goes with it.
+COPY sandbox/docker/requirements.sandbox.txt sandbox/docker/extra-ca.cr[t] /tmp/ca/
+RUN if [ -f /tmp/ca/extra-ca.crt ]; then cp /tmp/ca/extra-ca.crt /usr/local/share/ca-certificates/; fi && update-ca-certificates
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt PIP_CERT=/etc/ssl/certs/ca-certificates.crt \
     REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt
 # Dependencies first, so that a code change does not install them again.
