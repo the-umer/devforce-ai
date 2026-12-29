@@ -6,10 +6,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _INSECURE = "change-me"
+
+# (main model, small model) for MODEL_ settings that are not given.
+_DEFAULT_MODELS = {
+    "anthropic": ("claude-opus-5-6", "claude-haiku-5-5"),
+    "google": ("gemini-helium", "gemini-3.5-flash-lite"),
+    "openrouter": ("anthropic/claude-opus-5.6", "anthropic/claude-haiku-5.5"),
+}
 
 
 class Settings(BaseSettings):
@@ -37,11 +44,17 @@ class Settings(BaseSettings):
     # Models. Each kind of work has its own setting: "<provider>:<model id>".
     anthropic_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
-    model_planning: str = "anthropic:claude-opus-5-6"
-    model_coding: str = "anthropic:claude-opus-5-6"
-    model_review: str = "anthropic:claude-opus-5-6"
-    model_debugging: str = "anthropic:claude-opus-5-6"
-    model_summary: str = "anthropic:claude-haiku-5-5"
+    google_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("gemini_api_key", "google_api_key")
+    )
+    openrouter_api_key: SecretStr | None = None
+    # Whose default models are used. Left out, it is the first of these that has a key.
+    model_provider: Literal["anthropic", "google", "openrouter"] | None = None
+    model_planning: str = ""
+    model_coding: str = ""
+    model_review: str = ""
+    model_debugging: str = ""
+    model_summary: str = ""
     model_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     model_max_output_tokens: int = 32000
     scripted_scenario: Path | None = None
@@ -63,6 +76,16 @@ class Settings(BaseSettings):
     log_json: bool = True
     otel_exporter_otlp_endpoint: str = ""
     langsmith_tracing: bool = Field(default=False)
+
+    @model_validator(mode="after")
+    def _choose_models(self) -> Settings:
+        with_key = [p for p in _DEFAULT_MODELS if getattr(self, f"{p}_api_key")]
+        provider = self.model_provider or (with_key or ["anthropic"])[0]
+        main, small = _DEFAULT_MODELS[provider]
+        for kind in ("planning", "coding", "review", "debugging", "summary"):
+            if not getattr(self, f"model_{kind}"):
+                setattr(self, f"model_{kind}", f"{provider}:{small if kind == 'summary' else main}")
+        return self
 
     @model_validator(mode="after")
     def _no_default_secrets_in_production(self) -> Settings:

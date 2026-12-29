@@ -25,7 +25,7 @@ export default function NewProjectPage() {
   const { data: user } = useApi<User>("/auth/me");
   const { data: system } = useApi<System>("/system");
   const { data: folders } = useApi<string[]>(workflow === "new_app" ? null : "/projects/import-folders");
-  const missingKey = system && !system.scripted && Object.values(system.models).some((m) => (m.startsWith("anthropic:") ? !system.anthropic_key : m.startsWith("openai:") && !system.openai_key));
+  const missingKey = system && !system.scripted && Object.values(system.models).some((m) => !{ anthropic: system.anthropic_key, openai: system.openai_key, google: system.google_key, openrouter: system.openrouter_key }[m.split(":")[0]]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

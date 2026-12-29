@@ -15,6 +15,12 @@ from evaluation.harness import evaluation_owner, run_review_cases
 pytestmark = [pytest.mark.docker, pytest.mark.postgres]
 
 
+@pytest.fixture(autouse=True)
+def _keep_logging(monkeypatch):
+    # The command line would tie the log to this test's output, which is closed when the next test runs.
+    monkeypatch.setattr(run, "configure_logging", lambda: None)
+
+
 def test_a_benchmark_from_request_to_report(clean_database, monkeypatch, tmp_path):
     use_scenario(monkeypatch, tmp_path, "booking/debug.yaml")
     target = run.evaluate(

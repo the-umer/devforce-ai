@@ -1,14 +1,18 @@
 """What is really sent to the model providers, and how their answers are read. A local server stands in for them."""
 
+import base64
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
 from agents.llm.anthropic_provider import AnthropicProvider
-from agents.llm.base import ProviderError, RunInfo, ToolSpec
+from agents.llm.base import ProviderError, RunInfo, ToolSpec, model_message
+from agents.llm.google_provider import GoogleProvider
 from agents.llm.openai_provider import OpenAIProvider
+from agents.llm.openrouter_provider import OpenRouterProvider, list_prices
 from agents.llm.pricing import UnknownPrice, estimate_cost, price_of
 
 TOOLS = [
@@ -26,7 +30,7 @@ TRANSCRIPT = [
 def server(monkeypatch):
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            body = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"null")
             seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
             status, kind, answer = answers.pop(0)
             self.send_response(status)
@@ -34,6 +38,8 @@ def server(monkeypatch):
             self.send_header("content-length", str(len(answer)))
             self.end_headers()
             self.wfile.write(answer)
+
+        do_GET = do_POST
 
         def log_message(self, *args):
             pass
@@ -46,6 +52,7 @@ def server(monkeypatch):
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
     monkeypatch.setenv("OPENAI_BASE_URL", url)
+    monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
     yield seen, answers
     httpd.shutdown()
 
@@ -187,6 +194,236 @@ def test_openai_request_and_reply(server):
     assert body["input"][3]["output"].startswith("ERROR: ")
     assert reply.stop == "tools" and reply.tool_calls[0].id == "t1"
     assert (reply.usage.input_tokens, reply.usage.cache_read_tokens) == (60, 40)
+
+
+def gemini(parts, reason="STOP", **extra):
+    body = {"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": reason}],
+            "usageMetadata": {"promptTokenCount": 100, "cachedContentTokenCount": 40, "candidatesTokenCount": 5,
+                              "thoughtsTokenCount": 20}} | extra  # fmt: skip
+    return 200, "application/json", json.dumps(body).encode()
+
+
+GEMINI_CALLS = [
+    {"text": "Looking"},
+    {"functionCall": {"id": "g1", "name": "read_file", "args": {"path": "a"}}, "thoughtSignature": "c2lnbmVk+/8="},
+    {"functionCall": {"name": "read_file", "args": {"path": "b"}}},
+]  # fmt: skip
+
+
+def test_gemini_request_and_reply(server):
+    seen, answers = server
+    answers += [gemini(GEMINI_CALLS), gemini([{"text": "Done"}])]
+    provider = GoogleProvider("key")
+    strict = ToolSpec("read_file", "Read a file.", {
+        "type": "object", "required": ["title"], "additionalProperties": False,
+        "properties": {"title": {"type": "string", "pattern": "^a", "maxLength": 9}, "pattern": {"const": "x"}},
+    })  # fmt: skip
+    reply = provider.complete(
+        model="gemini-3.8-flash", system="Rules", transcript=TRANSCRIPT, tools=[strict], max_output_tokens=1000,
+        effort="xhigh", info=RunInfo(),
+    )  # fmt: skip
+    path, headers, body = seen[0]
+    assert path.endswith("/models/gemini-3.8-flash:generateContent") and headers["x-goog-api-key"] == "key"
+    assert body["systemInstruction"]["parts"][0]["text"] == "Rules"
+    assert body["generationConfig"] == {
+        "maxOutputTokens": 1000,
+        "thinkingConfig": {"thinking_level": "HIGH"},
+    }
+    # Only documented schema keywords are sent, but a property may have the name of one.
+    assert body["tools"][0]["functionDeclarations"][0]["parameters_json_schema"] == {
+        "type": "object",
+        "required": ["title"],
+        "additionalProperties": False,
+        "properties": {"title": {"type": "string"}, "pattern": {"enum": ["x"]}},
+    }
+    # Another provider's call goes with the value Google documents for that.
+    assert [c["role"] for c in body["contents"]] == ["user", "model", "user"]
+    signature = base64.urlsafe_b64decode(body["contents"][1]["parts"][1]["thoughtSignature"])
+    assert signature == b"skip_thought_signature_validator"
+    answer = body["contents"][2]["parts"][0]["functionResponse"]
+    assert answer == {"id": "c1", "name": "read_file", "response": {"error": "no such file"}}
+
+    assert reply.stop == "tools" and reply.text == "Looking"
+    assert [c.input for c in reply.tool_calls] == [{"path": "a"}, {"path": "b"}]
+    assert (reply.usage.input_tokens, reply.usage.cache_read_tokens, reply.usage.output_tokens) == (
+        60,
+        40,
+        25,
+    )
+
+    # Stored as JSON and sent back: signatures unchanged, and an id only where Gemini gave one.
+    stored = json.loads(json.dumps(model_message(reply)))
+    results = [{"id": c.id, "content": "text", "is_error": False} for c in reply.tool_calls]
+    again = provider.complete(
+        model="gemini-3.8-flash", system="Rules", tools=TOOLS, max_output_tokens=1000, effort="low", info=RunInfo(),
+        transcript=[TRANSCRIPT[0], stored, {"role": "tool_results", "results": results}],
+    )  # fmt: skip
+    model_turn, result_turn = seen[1][2]["contents"][1:]
+    sent = model_turn["parts"][1]["thoughtSignature"]
+    assert base64.urlsafe_b64decode(sent) == base64.b64decode(GEMINI_CALLS[1]["thoughtSignature"])
+    assert "id" not in model_turn["parts"][2]["functionCall"]
+    assert [p["functionResponse"].get("id") for p in result_turn["parts"]] == ["g1", None]
+    assert again.stop == "done" and again.text == "Done" and again.tool_calls == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (gemini(GEMINI_CALLS, "MAX_TOKENS"), "truncated"),
+        (gemini(GEMINI_CALLS, "SAFETY"), "refused"),
+        (gemini(GEMINI_CALLS, "MALFORMED_FUNCTION_CALL"), "invalid"),
+        (gemini([]), "invalid"),
+        (gemini([], candidates=[], promptFeedback={"blockReason": "SAFETY"}), "refused"),
+        (gemini([], candidates=[]), "invalid"),
+    ],
+)
+def test_tool_calls_of_an_unfinished_gemini_reply_are_not_used(server, answer, expected):
+    server[1].append(answer)
+    reply = ask(GoogleProvider("key"), "gemini-3.8-flash")
+    assert reply.stop == expected and reply.tool_calls == []
+
+
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(400, False), (403, False), (404, False), (429, True), (503, True)]
+)
+def test_gemini_errors_say_whether_waiting_helps(server, status, retryable):
+    error = json.dumps({"error": {"code": status, "message": "no", "status": "X"}}).encode()
+    server[1].append((status, "application/json", error))
+    with pytest.raises(ProviderError, match="no") as caught:
+        ask(GoogleProvider("key", attempts=1), "gemini-3.8-flash")
+    assert caught.value.retryable is retryable
+
+
+CLAUDE = ("anthropic:claude-opus-5-6", "anthropic:claude-haiku-5-5")
+GEMINI = ("google:gemini-helium", "google:gemini-3.5-flash-lite")
+ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-haiku-5.5")
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({}, CLAUDE),
+        ({"GEMINI_API_KEY": "g"}, GEMINI),
+        ({"GOOGLE_API_KEY": "g", "ANTHROPIC_API_KEY": "", "MODEL_PROVIDER": ""}, GEMINI),
+        ({"OPENROUTER_API_KEY": "o"}, ROUTED),
+        ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a"}, CLAUDE),
+        ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a", "MODEL_PROVIDER": "google"}, GEMINI),
+        ({"GEMINI_API_KEY": "g", "MODEL_PLANNING": "google:gemini-4-argon"}, ("google:gemini-4-argon", GEMINI[1])),
+    ],
+)  # fmt: skip
+def test_the_default_models_follow_the_key(monkeypatch, given, expected):
+    from backend.config import Settings
+
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "MODEL_PROVIDER",
+                 "MODEL_PLANNING", "MODEL_SUMMARY"):  # fmt: skip
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    settings = Settings(_env_file=None)
+    assert (settings.model_planning, settings.model_summary) == expected
+    assert expected is ROUTED or all(price_of(model) for model in expected)
+
+
+def routed(message, reason="tool_calls"):
+    usage = {"prompt_tokens": 100, "completion_tokens": 5, "total_tokens": 105, "cost": 0.0123,
+             "prompt_tokens_details": {"cached_tokens": 40, "cache_write_tokens": 10}}  # fmt: skip
+    choice = {"index": 0, "finish_reason": reason, "message": {"role": "assistant"} | message}
+    body = {
+        "id": "r",
+        "object": "chat.completion",
+        "created": 1,
+        "model": "m",
+        "choices": [choice],
+        "usage": usage,
+    }
+    return 200, "application/json", json.dumps(body).encode()
+
+
+ROUTED_CALL = {
+    "id": "t1",
+    "type": "function",
+    "function": {"name": "read_file", "arguments": '{"path": "a"}'},
+}
+
+
+def openrouter():
+    return OpenRouterProvider("key", os.environ["OPENAI_BASE_URL"])
+
+
+def test_openrouter_request_and_reply(server):
+    seen, answers = server
+    thoughts = [{"type": "reasoning.text", "text": "Hm", "signature": "signed", "index": 0}]
+    answers += [
+        routed(
+            {"content": None, "tool_calls": [ROUTED_CALL], "reasoning_details": thoughts, "reasoning": "Hm"}
+        ),
+        routed({"content": "Done"}, "stop"),
+    ]
+    reply = ask(openrouter(), "anthropic/claude-opus-5.6")
+    path, headers, body = seen[0]
+    assert path == "/chat/completions" and headers["authorization"] == "Bearer key"
+    assert body["reasoning"] == {"effort": "medium"} and body["max_tokens"] == 1000
+    assert body["cache_control"] == {"type": "ephemeral"}
+    assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "tool"]
+    assert body["messages"][3] == {"role": "tool", "tool_call_id": "c1", "content": "ERROR: no such file"}
+    assert reply.stop == "tools" and reply.tool_calls[0].input == {"path": "a"}
+    usage = reply.usage
+    assert (usage.input_tokens, usage.cache_read_tokens, usage.cache_write_tokens) == (50, 40, 10)
+    # The exact charge wins over the price list.
+    assert estimate_cost("openrouter:anything", usage) == 0.0123
+
+    stored = json.loads(json.dumps(model_message(reply)))
+    result = {"role": "tool_results", "results": [{"id": "t1", "content": "text", "is_error": False}]}
+    again = openrouter().complete(
+        model="google/gemini-helium", system="Rules", transcript=[TRANSCRIPT[0], stored, result], tools=TOOLS,
+        max_output_tokens=1000, effort="low", info=RunInfo(),
+    )  # fmt: skip
+    assert "cache_control" not in seen[1][2]
+    sent = {"role": "assistant", "tool_calls": [ROUTED_CALL], "reasoning_details": thoughts}
+    assert seen[1][2]["messages"][2] == sent
+    assert again.stop == "done" and again.text == "Done"
+
+
+@pytest.mark.parametrize(
+    ("reason", "message", "expected"),
+    [
+        ("length", {"content": None, "tool_calls": [ROUTED_CALL]}, "truncated"),
+        ("content_filter", {"content": "", "tool_calls": [ROUTED_CALL]}, "refused"),
+        ("stop", {"content": ""}, "invalid"),
+    ],
+)
+def test_tool_calls_of_an_unfinished_openrouter_reply_are_not_used(server, reason, message, expected):
+    server[1].append(routed(message, reason))
+    reply = ask(openrouter(), "m")
+    assert reply.stop == expected and reply.tool_calls == []
+
+
+@pytest.mark.parametrize(("inside", "code", "retryable"), [
+    (False, 401, False), (False, 402, False), (False, 429, True), (False, 502, True),
+    (True, 402, False), (True, 502, True), (True, None, True),
+])  # fmt: skip
+def test_openrouter_errors_say_whether_waiting_helps(server, inside, code, retryable):
+    problem = {"error": {"code": code, "message": "no"}} if code else {}
+    server[1].append(
+        (200 if inside else code, "application/json", json.dumps({"id": "r", **problem}).encode())
+    )
+    provider = openrouter()
+    provider._client = provider._client.with_options(max_retries=0)
+    with pytest.raises(ProviderError) as caught:
+        ask(provider, "m")
+    assert caught.value.retryable is retryable
+
+
+def test_openrouter_prices(server):
+    models = [
+        {"id": "a/b", "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002"}},
+        {"id": "c/d:free", "pricing": {"prompt": "0", "completion": "0"}},
+        {"id": "openrouter/auto", "pricing": {"prompt": "-1", "completion": "-1"}},
+    ]  # fmt: skip
+    server[1].append((200, "application/json", json.dumps({"data": models}).encode()))
+    prices = list_prices(os.environ["OPENAI_BASE_URL"])
+    assert prices["a/b"] == pytest.approx({"input": 4.0, "output": 20.0, "cache_read": 0.2})
+    assert prices["c/d:free"] == {"input": 0.0, "output": 0.0} and "openrouter/auto" not in prices
 
 
 def test_a_model_without_a_price_cannot_run():

@@ -6,10 +6,11 @@ import re
 
 _PATTERNS = {
     "Anthropic key": r"sk-ant-[A-Za-z0-9_\-]{20,}",
+    "OpenRouter key": r"sk-or-[A-Za-z0-9_\-]{20,}",
     "OpenAI key": r"sk-(?:proj-)?[A-Za-z0-9_\-]{32,}",
     "GitHub token": r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})",
     "AWS access key": r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
-    "Google key": r"\bAIza[A-Za-z0-9_\-]{35}\b",
+    "Google key": r"\b(?:AIza[A-Za-z0-9_\-]{35}|AQ\.[A-Za-z0-9_\-]{30,})",
     "Slack token": r"\bxox[abprs]-[A-Za-z0-9\-]{10,}",
     "Stripe key": r"\b[rs]k_live_[A-Za-z0-9]{20,}",
     "private key": r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----",

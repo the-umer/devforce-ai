@@ -17,6 +17,7 @@ dependencies = [
   "langgraph-checkpoint-postgres>=3.3,<4",
   "anthropic>=2.25,<3",
   "openai>=3.76,<4",
+  "google-genai>=3.12,<4",
   "httpx>=0.28",
   "pyyaml>=6",
   "pyjwt>=2.10",

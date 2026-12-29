@@ -228,6 +228,8 @@ def system(user: Owner) -> dict[str, Any]:
         "scripted": bool(settings.scripted_scenario),
         "anthropic_key": present(settings.anthropic_api_key),
         "openai_key": present(settings.openai_api_key),
+        "google_key": present(settings.google_api_key),
+        "openrouter_key": present(settings.openrouter_api_key),
         "github_token": present(settings.github_token),
         "sandbox": reachable(f"{settings.runner_url}/health"),
         "vector_search": bool(settings.qdrant_url) and reachable(f"{settings.qdrant_url}/healthz"),

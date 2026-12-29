@@ -1,4 +1,8 @@
-"""Estimated prices in US dollars per million tokens. Source: Anthropic price list, 10 December 2026.
+"""Estimated prices in US dollars per million tokens. Sources: Anthropic price list, 10 December 2026,
+and the paid prices from January 2027 at https://ai.google.dev/gemini-api/docs/pricing. Google's free tier is counted
+at the same prices, so the spending limit also works there.
+
+OpenRouter publishes the prices of all its models, and they are read from there.
 
 Add or override models with the MODEL_PRICES environment variable, a JSON object:
 {"provider:model": {"input": 1.0, "output": 2.0, "cache_read": 0.1, "cache_write": 1.25}}
@@ -20,6 +24,11 @@ _PRICES: dict[str, dict[str, float]] = {
     "anthropic:claude-sonnet-5": {"input": 2.0, "output": 10.0, "cache_read": 0.2, "cache_write": 2.5},
     # Prompts over 100,000 tokens cost five times as much; see estimate_cost.
     "anthropic:claude-haiku-5-5": {"input": 0.1, "output": 0.5, "cache_read": 0.1, "cache_write": 0.125},
+    "google:gemini-4-argon": {"input": 4.0, "output": 20.0, "cache_read": 0.2},
+    "google:gemini-helium": {"input": 1.5, "output": 7.5, "cache_read": 0.075},
+    "google:gemini-3.8-flash": {"input": 1.5, "output": 7.5, "cache_read": 0.15},
+    "google:gemini-3.6-flash": {"input": 1.5, "output": 7.5, "cache_read": 0.15},
+    "google:gemini-3.5-flash-lite": {"input": 0.3, "output": 2.5, "cache_read": 0.03},
     "scripted:scripted": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
 }
 
@@ -35,6 +44,11 @@ def _all_prices() -> dict[str, dict[str, float]]:
 
 def price_of(model_ref: str) -> dict[str, float]:
     prices = _all_prices()
+    provider, _, model = model_ref.partition(":")
+    if provider == "openrouter" and model_ref not in prices:
+        from agents.llm.openrouter_provider import list_prices
+
+        prices = {f"openrouter:{name}": price for name, price in list_prices().items()}
     if model_ref not in prices:
         raise UnknownPrice(
             f"No price is known for {model_ref}, so the spending limit cannot work. Add it to MODEL_PRICES."
@@ -43,6 +57,8 @@ def price_of(model_ref: str) -> dict[str, float]:
 
 
 def estimate_cost(model_ref: str, usage: Usage) -> float:
+    if usage.cost_usd is not None:
+        return usage.cost_usd
     price = price_of(model_ref)
     cost = (
         usage.input_tokens * price["input"]

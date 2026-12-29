@@ -42,6 +42,8 @@ class Usage:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    # The exact charge, from providers that report it. Otherwise the price list is used.
+    cost_usd: float | None = None
 
 
 @dataclass

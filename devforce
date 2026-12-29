@@ -10,6 +10,7 @@ usage() {
 Usage: ./devforce <command>
 
   start      Build and start everything, then print the address
+  key        Save a model key: ./devforce key google (or openrouter, anthropic, openai)
   demo       The same, with prepared replies instead of a model (free, no key needed)
   stop       Stop everything and keep all data
   status     Show what is running
@@ -42,7 +43,36 @@ write_env() {
   fi
 }
 
-has_key() { grep -Eq '^(ANTHROPIC|OPENAI)_API_KEY=.+' .env; }
+has_key() { grep -Eq '^(ANTHROPIC|GEMINI|GOOGLE|OPENROUTER|OPENAI)_API_KEY=.+' .env; }
+
+save_key() {
+  case "$1" in
+    anthropic) name=ANTHROPIC_API_KEY ;;
+    google|gemini) name=GEMINI_API_KEY ;;
+    openrouter) name=OPENROUTER_API_KEY ;;
+    openai) name=OPENAI_API_KEY ;;
+    *) echo "Say whose key it is: ./devforce key google (or openrouter, anthropic, openai)"; exit 1 ;;
+  esac
+  write_env
+  saved="$(sed -n "s/^$name=//p" .env | tail -n 1)"
+  [ -z "$saved" ] || echo "A key is saved already. Press Enter to keep it and use its models."
+  printf 'Paste the key and press Enter (it stays invisible): '
+  IFS= read -rs value || true
+  echo
+  value="$(printf '%s' "$value" | tr -d '[:space:]')"
+  value="${value:-$saved}"
+  case "$value" in
+    ""|*[!A-Za-z0-9._-]*) echo "That does not look like a key. Nothing was changed."; exit 1 ;;
+  esac
+  # Written next to .env and moved over it, so that a failure cannot leave half a file.
+  provider="$(grep '^MODEL_PROVIDER=' .env | tail -n 1 | cut -d= -f2 || true)"
+  case "$1" in openai) ;; gemini) provider=google ;; *) provider="$1" ;; esac
+  (umask 077 && {
+    grep -Ev "^($name|MODEL_PROVIDER)=" .env || true
+    printf '%s=%s\nMODEL_PROVIDER=%s\n' "$name" "$value" "$provider"
+  } > .env.new && mv .env.new .env)
+  echo "Saved in .env, only on this computer. Run ./devforce start to use it."
+}
 
 bring_up() {
   mkdir -p imports evaluation/results
@@ -71,9 +101,12 @@ case "$command" in
     unset DEMO_SCENARIO
     bring_up
     if ! has_key; then
-      echo "There is no model key yet. Add ANTHROPIC_API_KEY to the .env file and run ./devforce start again,"
+      echo "There is no model key yet. Save one with ./devforce key google (or openrouter, anthropic) and run ./devforce start again,"
       echo "or run ./devforce demo to look around without one."
     fi
+    ;;
+  key)
+    save_key "${1:-}"
     ;;
   demo)
     need_docker

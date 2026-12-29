@@ -41,6 +41,18 @@ def get_provider(name: str) -> LLMProvider:
         from agents.llm.openai_provider import OpenAIProvider
 
         return OpenAIProvider(settings.openai_api_key.get_secret_value())
+    if name == "google":
+        if not settings.google_api_key or not settings.google_api_key.get_secret_value():
+            raise ProviderError("GEMINI_API_KEY is not set", retryable=False)
+        from agents.llm.google_provider import GoogleProvider
+
+        return GoogleProvider(settings.google_api_key.get_secret_value())
+    if name == "openrouter":
+        if not settings.openrouter_api_key or not settings.openrouter_api_key.get_secret_value():
+            raise ProviderError("OPENROUTER_API_KEY is not set", retryable=False)
+        from agents.llm.openrouter_provider import OpenRouterProvider
+
+        return OpenRouterProvider(settings.openrouter_api_key.get_secret_value())
     raise ProviderError(f"unknown model provider '{name}'", retryable=False)
 
 

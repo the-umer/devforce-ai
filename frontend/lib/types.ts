@@ -76,7 +76,7 @@ export interface Metrics {
   completed_assignments: number; average_task_seconds: number | null; input_tokens: number; output_tokens: number; cost_usd: number;
 }
 export interface System {
-  models: Record<string, string>; scripted: boolean; anthropic_key: boolean; openai_key: boolean; github_token: boolean; sandbox: boolean;
+  models: Record<string, string>; scripted: boolean; anthropic_key: boolean; openai_key: boolean; google_key: boolean; openrouter_key: boolean; github_token: boolean; sandbox: boolean;
   vector_search: boolean; limits: Record<string, number>;
 }
 export interface Notification { id: string; project_id: string | null; event: string; level: string; title: string; body: string; created_at: string; read_at: string | null }
