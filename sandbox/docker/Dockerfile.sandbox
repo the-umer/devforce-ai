@@ -23,7 +23,7 @@ ENV SSL_CERT_FILE=/opt/devforce/ca-bundle.pem PIP_CERT=/opt/devforce/ca-bundle.p
 RUN python -m pip install --no-cache-dir --only-binary :all: -r /opt/devforce/requirements.sandbox.txt
 COPY check_requirements.py semgrep-rules.yml /opt/devforce/
 COPY with-postgres.sh /usr/local/bin/with-postgres
-RUN chmod 0755 /usr/local/bin/with-postgres && useradd --uid 10001 --create-home sandbox
+RUN chmod -R a+rX /opt/devforce && chmod 0755 /usr/local/bin/with-postgres && useradd --uid 10001 --create-home sandbox
 USER 10001:10001
 WORKDIR /work
 ENTRYPOINT []

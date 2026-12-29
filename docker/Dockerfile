@@ -23,6 +23,8 @@ COPY orchestration orchestration
 COPY sandbox sandbox
 COPY tests/scenarios tests/scenarios
 COPY tools tools
+# The services do not run as root, and a checkout can be readable by its owner only.
+RUN chmod -R a+rX /app
 
 FROM base AS app
 RUN useradd --uid 10002 --create-home devforce \
