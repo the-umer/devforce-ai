@@ -11,6 +11,7 @@ import pytest
 from agents.llm.anthropic_provider import AnthropicProvider
 from agents.llm.base import ProviderError, RunInfo, ToolSpec, model_message
 from agents.llm.google_provider import GoogleProvider
+from agents.llm.nvidia_provider import NvidiaProvider
 from agents.llm.openai_provider import OpenAIProvider
 from agents.llm.openrouter_provider import OpenRouterProvider, list_prices
 from agents.llm.pricing import UnknownPrice, estimate_cost, price_of
@@ -323,6 +324,7 @@ def test_a_run_started_with_gemini_can_go_on_with_openrouter(server):
 
 CLAUDE = ("anthropic:claude-opus-5-6", "anthropic:claude-haiku-5-5")
 GEMINI = ("google:gemini-helium", "google:gemini-3.5-flash-lite")
+NVIDIA = ("nvidia:z-ai/glm-5.3", "nvidia:z-ai/glm-5.3")
 ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-haiku-5.5")
 
 
@@ -333,6 +335,8 @@ ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-h
         ({"GEMINI_API_KEY": "g"}, GEMINI),
         ({"GOOGLE_API_KEY": "g", "ANTHROPIC_API_KEY": "", "MODEL_PROVIDER": ""}, GEMINI),
         ({"OPENROUTER_API_KEY": "o"}, ROUTED),
+        ({"NVIDIA_API_KEY": "n"}, NVIDIA),
+        ({"NVIDIA_API_KEY": "n", "GEMINI_API_KEY": "g", "MODEL_PROVIDER": "nvidia"}, NVIDIA),
         ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a"}, CLAUDE),
         ({"GEMINI_API_KEY": "g", "ANTHROPIC_API_KEY": "a", "MODEL_PROVIDER": "google"}, GEMINI),
         ({"GEMINI_API_KEY": "g", "MODEL_PLANNING": "google:gemini-4-argon"}, ("google:gemini-4-argon", GEMINI[1])),
@@ -341,7 +345,7 @@ ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-h
 def test_the_default_models_follow_the_key(monkeypatch, given, expected):
     from backend.config import Settings
 
-    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "MODEL_PROVIDER",
+    for name in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "NVIDIA_API_KEY", "MODEL_PROVIDER",
                  "MODEL_PLANNING", "MODEL_SUMMARY"):  # fmt: skip
         monkeypatch.delenv(name, raising=False)
     for name, value in given.items():
@@ -437,6 +441,79 @@ def test_openrouter_errors_say_whether_waiting_helps(server, inside, code, retry
     provider = openrouter()
     provider._client = provider._client.with_options(max_retries=0)
     with pytest.raises(ProviderError) as caught:
+        ask(provider, "m")
+    assert caught.value.retryable is retryable
+
+
+def pieces(*deltas, reason="tool_calls"):
+    chunks = [{"choices": [{"index": 0, "delta": d, "finish_reason": None}]} for d in deltas]
+    chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]})
+    chunks.append({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 4, "total_tokens": 13}})
+    head = {"id": "r", "object": "chat.completion.chunk", "created": 1, "model": "m"}
+    lines = "".join(f"data: {json.dumps(head | c)}\n\n" for c in chunks)
+    return 200, "text/event-stream", (lines + "data: [DONE]\n\n").encode()
+
+
+def call_piece(index, text, **more):
+    return {
+        "tool_calls": [{"index": index, "function": {"arguments": text} | more.pop("function", {}), **more}]
+    }
+
+
+NVIDIA_PIECES = [
+    {"role": "assistant", "content": "", "reasoning_content": "H"},
+    {"reasoning_content": "m"},
+    call_piece(0, "", id="t1", type="function", function={"name": "read_file"}),
+    call_piece(0, '{"path": '),
+    call_piece(0, '"a"}'),
+    call_piece(1, '{"path": "b"}', id="t2", type="function", function={"name": "read_file", "arguments": '{"path": "b"}'}),
+]  # fmt: skip
+
+
+def nvidia():
+    return NvidiaProvider("key", os.environ["OPENAI_BASE_URL"])
+
+
+def test_nvidia_request_and_reply(server):
+    seen, answers = server
+    answers += [pieces(*NVIDIA_PIECES), pieces({"content": "Do"}, {"content": "ne"}, reason="stop")]
+    reply = ask(nvidia(), "z-ai/glm-5.3")
+    body = seen[0][2]
+    assert body["stream"] is True and body["reasoning_effort"] == "high" and body["max_tokens"] == 1000
+    assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "tool"]
+    assert reply.stop == "tools" and [c.input for c in reply.tool_calls] == [{"path": "a"}, {"path": "b"}]
+    assert (reply.usage.input_tokens, reply.usage.output_tokens) == (9, 4)
+    assert estimate_cost("nvidia:z-ai/glm-5.3", reply.usage) == 0
+
+    stored = json.loads(json.dumps(model_message(reply)))
+    results = [{"id": c.id, "content": "text", "is_error": False} for c in reply.tool_calls]
+    again = nvidia().complete(
+        model="nvidia/other", system="Rules", tools=TOOLS, max_output_tokens=1000, effort="low", info=RunInfo(),
+        transcript=[TRANSCRIPT[0], stored, {"role": "tool_results", "results": results}],
+    )  # fmt: skip
+    assert "reasoning_effort" not in seen[1][2]
+    turn = seen[1][2]["messages"][2]
+    assert turn["reasoning_content"] == "Hm" and turn["tool_calls"][0] == ROUTED_CALL
+    assert again.stop == "done" and again.text == "Done"
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"), [("length", "truncated"), (None, "invalid"), ("content_filter", "refused")]
+)
+def test_tool_calls_of_an_unfinished_nvidia_reply_are_not_used(server, reason, expected):
+    server[1].append(pieces(*NVIDIA_PIECES, reason=reason))
+    reply = ask(nvidia(), "m")
+    assert reply.stop == expected and reply.tool_calls == []
+
+
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(401, False), (402, False), (422, False), (429, True), (504, True)]
+)
+def test_nvidia_errors_say_whether_waiting_helps(server, status, retryable):
+    server[1].append((status, "application/json", b'{"detail": "no"}'))
+    provider = nvidia()
+    provider._client = provider._client.with_options(max_retries=0)
+    with pytest.raises(ProviderError, match="NVIDIA") as caught:
         ask(provider, "m")
     assert caught.value.retryable is retryable
 

@@ -45,6 +45,8 @@ def _all_prices() -> dict[str, dict[str, float]]:
 def price_of(model_ref: str) -> dict[str, float]:
     prices = _all_prices()
     provider, _, model = model_ref.partition(":")
+    if provider == "nvidia" and model_ref not in prices:
+        return {"input": 0.0, "output": 0.0}  # build.nvidia.com does not charge
     if provider == "openrouter" and model_ref not in prices:
         from agents.llm.openrouter_provider import list_prices
 

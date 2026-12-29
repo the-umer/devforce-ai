@@ -44,7 +44,7 @@ export default function SettingsPage() {
           <div className="grid gap-6 sm:grid-cols-2">
             <ul className="space-y-1.5">
               <State ok={s.sandbox} label="Sandbox for running agent code" off="Not reachable" />
-              {([["anthropic", "Anthropic key", s.anthropic_key], ["google", "Google Gemini key", s.google_key], ["openrouter", "OpenRouter key", s.openrouter_key], ["openai", "OpenAI key", s.openai_key]] as const).map(([provider, label, ok]) => {
+              {([["anthropic", "Anthropic key", s.anthropic_key], ["google", "Google Gemini key", s.google_key], ["openrouter", "OpenRouter key", s.openrouter_key], ["nvidia", "NVIDIA key", s.nvidia_key], ["openai", "OpenAI key", s.openai_key]] as const).map(([provider, label, ok]) => {
                 const used = !s.scripted && Object.values(s.models).some((m) => m.startsWith(`${provider}:`));
                 return <State key={provider} ok={ok} label={used ? label : `${label} (optional)`} off="Not set" optional={!used} />;
               })}

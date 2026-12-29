@@ -12,7 +12,7 @@ import openai
 from agents.llm.base import ModelReply, ProviderError, RunInfo, ToolCall, ToolSpec, Usage
 
 URL = "https://openrouter.ai/api/v1"
-_STOPS = {"stop": "done", "tool_calls": "tools", "length": "truncated", "content_filter": "refused"}
+STOPS = {"stop": "done", "tool_calls": "tools", "length": "truncated", "content_filter": "refused"}
 
 
 class OpenRouterProvider:
@@ -56,9 +56,9 @@ class OpenRouterProvider:
             raise _problem(failure.get("code"), str(failure.get("message") or "empty response"))
 
         message = choice.message
-        stop = _STOPS.get(choice.finish_reason, "invalid")
+        stop = STOPS.get(choice.finish_reason, "invalid")
         calls = [
-            ToolCall(call.id, call.function.name, _arguments(call.function.arguments))
+            ToolCall(call.id, call.function.name, arguments(call.function.arguments))
             for call in message.tool_calls or []
             if call.type == "function"
         ]
@@ -100,7 +100,7 @@ class OpenRouterProvider:
             ]  # fmt: skip
         if message["provider"] == self.name:
             return message["raw"]
-        turn: dict[str, Any] = {"role": "assistant", "content": message["text"] or None}
+        turn: dict[str, Any] = {"role": "assistant", "content": message["text"] or ""}
         if message["tool_calls"]:
             turn["tool_calls"] = [
                 {"id": c["id"], "type": "function",
@@ -110,7 +110,7 @@ class OpenRouterProvider:
         return [turn]
 
 
-def _arguments(text: str) -> Any:
+def arguments(text: str) -> Any:
     try:
         return json.loads(text or "{}")
     except json.JSONDecodeError:

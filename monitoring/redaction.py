@@ -6,6 +6,7 @@ import re
 
 _PATTERNS = {
     "Anthropic key": r"sk-ant-[A-Za-z0-9_\-]{20,}",
+    "NVIDIA key": r"\bnvapi-[A-Za-z0-9_\-]{20,}",
     "OpenRouter key": r"sk-or-[A-Za-z0-9_\-]{20,}",
     "OpenAI key": r"sk-(?:proj-)?[A-Za-z0-9_\-]{32,}",
     "GitHub token": r"(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})",

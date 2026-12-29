@@ -10,7 +10,7 @@ usage() {
 Usage: ./devforce <command>
 
   start      Build and start everything, then print the address
-  key        Save a model key: ./devforce key google (or openrouter, anthropic, openai)
+  key        Save a model key: ./devforce key google (or nvidia, openrouter, anthropic, openai)
   demo       The same, with prepared replies instead of a model (free, no key needed)
   stop       Stop everything and keep all data
   status     Show what is running
@@ -43,18 +43,19 @@ write_env() {
   fi
 }
 
-has_key() { grep -Eq '^(ANTHROPIC|GEMINI|GOOGLE|OPENROUTER|OPENAI)_API_KEY=.+' .env; }
+has_key() { grep -Eq '^(ANTHROPIC|GEMINI|GOOGLE|OPENROUTER|NVIDIA|OPENAI)_API_KEY=.+' .env; }
 
 save_key() {
   case "$1" in
     anthropic) name=ANTHROPIC_API_KEY ;;
     google|gemini) name=GEMINI_API_KEY ;;
     openrouter) name=OPENROUTER_API_KEY ;;
+    nvidia) name=NVIDIA_API_KEY ;;
     openai) name=OPENAI_API_KEY ;;
-    *) echo "Say whose key it is: ./devforce key google (or openrouter, anthropic, openai)"; exit 1 ;;
+    *) echo "Say whose key it is: ./devforce key google (or nvidia, openrouter, anthropic, openai)"; exit 1 ;;
   esac
   write_env
-  saved="$(sed -n "s/^$name=//p" .env | tail -n 1)"
+  saved="$(sed -n "s/^$name=//p" .env | tail -n 1 | tr -d "\"'")"
   [ -z "$saved" ] || echo "A key is saved already. Press Enter to keep it and use its models."
   printf 'Paste the key and press Enter (it stays invisible): '
   IFS= read -rs value || true
@@ -64,13 +65,21 @@ save_key() {
   case "$value" in
     ""|*[!A-Za-z0-9._-]*) echo "That does not look like a key. Nothing was changed."; exit 1 ;;
   esac
+  provider="$(sed -n 's/^MODEL_PROVIDER=//p' .env | tail -n 1)"
+  chosen='^(MODEL_(PLANNING|CODING|REVIEW|DEBUGGING|SUMMARY)=.+)'
+  case "$1" in
+    openai) chosen='^(NOTHING)$' ;; # it has no default models
+    gemini) provider=google ;;
+    *) provider="$1" ;;
+  esac
+  if grep -Eq "$chosen" .env; then
+    echo "The MODEL_ lines in .env chose other models. They are now switched off with a # in front."
+  fi
+  kept="$(sed -E -e "/^($name|MODEL_PROVIDER)=/d" -e "s/$chosen/# \\1/" .env)"
+  case "$kept" in *RUNNER_TOKEN=*) ;; *) echo "The .env file could not be read. Nothing was changed."; exit 1 ;; esac
   # Written next to .env and moved over it, so that a failure cannot leave half a file.
-  provider="$(grep '^MODEL_PROVIDER=' .env | tail -n 1 | cut -d= -f2 || true)"
-  case "$1" in openai) ;; gemini) provider=google ;; *) provider="$1" ;; esac
-  (umask 077 && {
-    grep -Ev "^($name|MODEL_PROVIDER)=" .env || true
-    printf '%s=%s\nMODEL_PROVIDER=%s\n' "$name" "$value" "$provider"
-  } > .env.new && mv .env.new .env)
+  (umask 077 && printf '%s\n%s=%s\nMODEL_PROVIDER=%s\n' "$kept" "$name" "$value" "$provider" > .env.new)
+  mv .env.new .env
   echo "Saved in .env, only on this computer. Run ./devforce start to use it."
 }
 

@@ -16,11 +16,11 @@ Open the address it prints, create your account, and make a project. The demonst
 
 For your own projects:
 
-1. Get an API key from Anthropic (https://platform.claude.com), Google (https://aistudio.google.com/apikey) or OpenRouter (https://openrouter.ai/keys).
-2. Run `./devforce key anthropic`, `./devforce key google` or `./devforce key openrouter`, and paste the key. It is saved in `.env` on your computer.
+1. Get an API key from Anthropic (https://platform.claude.com), Google (https://aistudio.google.com/apikey) OpenRouter (https://openrouter.ai/keys) or NVIDIA (https://build.nvidia.com, free for trying things out).
+2. Run `./devforce key anthropic`, `./devforce key google`, `./devforce key openrouter` or `./devforce key nvidia`, and paste the key. It is saved in `.env` on your computer.
 3. Run `./devforce start`.
 
-The agents use Claude Opus 5.6 with an Anthropic or OpenRouter key, and Gemini Helium with a Google key. The last key you save decides. To switch back, run the command again and press Enter without a key. The `MODEL_` lines in `.env` choose other models, or mix them. Google may use what is sent on its free tier to improve its products, and the free tier allows few requests, so larger projects need billing turned on.
+The agents use Claude Opus 5.6 with an Anthropic or OpenRouter key, Gemini Helium with a Google key, and GLM 5.3 with an NVIDIA key. The last key you save decides. To switch back, run the command again and press Enter without a key. The `MODEL_` lines in `.env` choose other models, or mix them. Google may use what is sent on its free tier to improve its products, and the free tier allows few requests, so larger projects need billing turned on.
 
 The default model, Claude Opus 5.6, needs an Anthropic account that keeps requests for 30 days. If yours has zero data retention, set the `MODEL_` lines in `.env` to `anthropic:claude-opus-5-5`.
 

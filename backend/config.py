@@ -16,6 +16,7 @@ _DEFAULT_MODELS = {
     "anthropic": ("claude-opus-5-6", "claude-haiku-5-5"),
     "google": ("gemini-helium", "gemini-3.5-flash-lite"),
     "openrouter": ("anthropic/claude-opus-5.6", "anthropic/claude-haiku-5.5"),
+    "nvidia": ("z-ai/glm-5.3", "z-ai/glm-5.3"),
 }
 
 
@@ -48,8 +49,9 @@ class Settings(BaseSettings):
         default=None, validation_alias=AliasChoices("gemini_api_key", "google_api_key")
     )
     openrouter_api_key: SecretStr | None = None
+    nvidia_api_key: SecretStr | None = None
     # Whose default models are used. Left out, it is the first of these that has a key.
-    model_provider: Literal["anthropic", "google", "openrouter"] | None = None
+    model_provider: Literal["anthropic", "google", "openrouter", "nvidia"] | None = None
     model_planning: str = ""
     model_coding: str = ""
     model_review: str = ""
