@@ -294,6 +294,33 @@ def test_gemini_errors_say_whether_waiting_helps(server, status, retryable):
     assert caught.value.retryable is retryable
 
 
+@pytest.mark.parametrize(("quota", "retryable"), [("PerDay", False), ("PerMinute", True)])
+def test_gemini_daily_limit_is_not_waited_for(server, quota, retryable):
+    violation = {"quotaId": f"GenerateRequests{quota}PerProjectPerModel-FreeTier", "quotaValue": "20"}
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [violation]}]
+    error = {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED", "details": details}}
+    server[1].append((429, "application/json", json.dumps(error).encode()))
+    with pytest.raises(ProviderError) as caught:
+        ask(GoogleProvider("key", attempts=1), "gemini-helium")
+    assert caught.value.retryable is retryable
+    assert ("20 requests a day" in str(caught.value)) is not retryable
+
+
+def test_a_run_started_with_gemini_can_go_on_with_openrouter(server):
+    seen, answers = server
+    answers += [gemini(GEMINI_CALLS), routed({"content": "Done"}, "stop")]
+    reply = ask(GoogleProvider("key"), "gemini-helium")
+    stored = json.loads(json.dumps(model_message(reply)))
+    results = [{"id": c.id, "content": "text", "is_error": False} for c in reply.tool_calls]
+    openrouter().complete(
+        model="anthropic/claude-opus-5.6", system="Rules", tools=TOOLS, max_output_tokens=1000, effort="low",
+        info=RunInfo(), transcript=[TRANSCRIPT[0], stored, {"role": "tool_results", "results": results}],
+    )  # fmt: skip
+    _, _, assistant, first, second = seen[1][2]["messages"]
+    assert assistant["content"] == "Looking" and "reasoning_details" not in assistant
+    assert [c["id"] for c in assistant["tool_calls"]] == [first["tool_call_id"], second["tool_call_id"]]
+
+
 CLAUDE = ("anthropic:claude-opus-5-6", "anthropic:claude-haiku-5-5")
 GEMINI = ("google:gemini-helium", "google:gemini-3.5-flash-lite")
 ROUTED = ("openrouter:anthropic/claude-opus-5.6", "openrouter:anthropic/claude-haiku-5.5")

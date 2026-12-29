@@ -63,6 +63,13 @@ class GoogleProvider:
                 ),
             )
         except errors.APIError as error:
+            if limit := _daily_limit(error):
+                raise ProviderError(
+                    f"Google's daily limit for {model} is used up ({limit} requests a day). It starts again at midnight "
+                    "Pacific time. To go on sooner, turn on billing for your key at https://aistudio.google.com, or run "
+                    "./devforce key openrouter and ./devforce start. Then press Resume: finished work is kept.",
+                    retryable=False,
+                ) from error
             retryable = error.code in (408, 429) or error.code >= 500
             says = "is not answering" if retryable else "rejected the request"
             raise ProviderError(
@@ -80,6 +87,7 @@ class GoogleProvider:
             for part in parts
             if (call := part.function_call)
         ]
+        text = "".join(part.text for part in parts if part.text and not part.thought)
         if blocked or reason in _REFUSED:
             stop = "refused"
         elif reason == "MAX_TOKENS":
@@ -87,13 +95,13 @@ class GoogleProvider:
         elif reason != "STOP" or not parts:
             stop = "invalid"
         else:
-            stop = "tools" if calls else "done"
+            stop = "tools" if calls else "done" if text else "invalid"
         usage = response.usage_metadata or types.GenerateContentResponseUsageMetadata()
         cached = usage.cached_content_token_count or 0
         return ModelReply(
             provider=self.name,
             model=model,
-            text="".join(part.text for part in parts if part.text and not part.thought),
+            text=text,
             tool_calls=calls if stop == "tools" else [],
             # Thought signatures are inside the parts and must go back exactly as they came.
             raw=[part.model_dump(mode="json", exclude_none=True) for part in parts],
@@ -124,6 +132,16 @@ class GoogleProvider:
                 )
                 contents.append(types.Content(role="model", parts=parts))
         return contents
+
+
+def _daily_limit(error: errors.APIError) -> str:
+    """The number of requests a day if that is the limit that was reached, for which waiting a minute is useless."""
+    body = error.details if isinstance(error.details, dict) else {}
+    for detail in body.get("error", {}).get("details") or []:
+        for violation in detail.get("violations") or []:
+            if "PerDay" in str(violation.get("quotaId")):
+                return str(violation.get("quotaValue") or "0")
+    return ""
 
 
 def _result(result: dict[str, Any], name: str) -> types.Part:
