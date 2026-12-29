@@ -4,6 +4,8 @@ import base64
 import json
 import os
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -471,7 +473,7 @@ NVIDIA_PIECES = [
 
 
 def nvidia():
-    return NvidiaProvider("key", os.environ["OPENAI_BASE_URL"])
+    return NvidiaProvider("key", os.environ["OPENAI_BASE_URL"], interval=0)
 
 
 def test_nvidia_request_and_reply(server):
@@ -516,6 +518,17 @@ def test_nvidia_errors_say_whether_waiting_helps(server, status, retryable):
     with pytest.raises(ProviderError, match="NVIDIA") as caught:
         ask(provider, "m")
     assert caught.value.retryable is retryable
+
+
+def test_nvidia_requests_are_spread_and_wait_after_a_refusal(server):
+    done = pieces({"content": "Hi"}, reason="stop")
+    server[1].extend([done, done, (429, "application/json", b"{}"), done])
+    provider = NvidiaProvider("key", os.environ["OPENAI_BASE_URL"], interval=0.2)
+    started = time.monotonic()
+    with ThreadPoolExecutor(3) as pool:  # three agents at once: four requests, one of them refused
+        assert [r.text for r in pool.map(lambda _: ask(provider, "m"), range(3))] == ["Hi"] * 3
+    # 0.4 seconds between the first three, and two seconds after the refusal.
+    assert time.monotonic() - started >= 2.3
 
 
 def test_a_retired_nvidia_model_is_replaced(server):

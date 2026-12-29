@@ -18,14 +18,14 @@ from pathlib import Path
 from typing import Any
 
 from langgraph.types import Command
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from agents.llm.base import ProviderError
 from backend.config import get_settings
 from backend.projects.service import claim_project, pause_project
 from backend.signals import wait_for_work
 from backend.tasks.service import claim_task
-from database.models import Project, Task
+from database.models import AgentExecutionLog, Project, Task
 from database.models.base import utcnow
 from database.models.enums import PROJECT_CLOSED, ProjectStatus
 from database.session import session_scope
@@ -38,6 +38,7 @@ from sandbox.execution.client import SandboxUnavailable
 
 log = get_logger("worker")
 MAX_FAILURES = 6
+MAX_BUSY = 24  # a provider that limits requests is given about two hours
 
 
 @lru_cache  # filled before the worker threads start
@@ -59,6 +60,21 @@ def _continue(graph: Any, thread: str, first: dict[str, Any]) -> None:
 
 # The container health check looks at the age of this file.
 ALIVE = Path(tempfile.gettempdir()) / "worker-alive"
+
+
+def _answered_since(session: Any, kind: type[Task] | type[Project], item: Any) -> bool:
+    """Whether a model has answered in this piece of work after the wait that followed the last failure."""
+    if item.not_before is None:
+        return False
+    owner = (
+        AgentExecutionLog.task_id == item.id
+        if kind is Task
+        else (AgentExecutionLog.project_id == item.id) & AgentExecutionLog.task_id.is_(None)
+    )
+    answer = select(AgentExecutionLog.id).where(
+        owner, AgentExecutionLog.kind == "model", AgentExecutionLog.created_at > item.not_before
+    )
+    return session.scalar(answer.limit(1)) is not None
 
 
 class Worker:
@@ -107,7 +123,7 @@ class Worker:
             self._release(kind, item_id)
         except (ProviderError, SandboxUnavailable, RunFailed) as error:
             final = isinstance(error, RunFailed) or not getattr(error, "retryable", True)
-            self._failed(kind, item_id, str(error), final=final)
+            self._failed(kind, item_id, str(error), final=final, busy=getattr(error, "busy", False))
         except Exception as error:
             log.exception("step_failed", item=str(item_id))
             self._failed(
@@ -126,7 +142,13 @@ class Worker:
             )
 
     def _failed(
-        self, kind: type[Task] | type[Project], item_id: uuid.UUID, reason: str, *, final: bool
+        self,
+        kind: type[Task] | type[Project],
+        item_id: uuid.UUID,
+        reason: str,
+        *,
+        final: bool,
+        busy: bool = False,
     ) -> None:
         """Try again later. After several failures, or if waiting cannot help, pause and tell the owner."""
         with session_scope() as session:
@@ -134,8 +156,10 @@ class Worker:
             if item.lease_owner != self.name:
                 return
             item.lease_owner = item.lease_expires_at = None
+            if _answered_since(session, kind, item):
+                item.provider_failures = 0  # only failures in a row count
             item.provider_failures += 1
-            wait = min(600, 5 * 2**item.provider_failures)
+            wait = min(300 if busy else 600, 5 * 2**item.provider_failures)
             item.not_before = utcnow() + timedelta(seconds=wait)
             if kind is Task:
                 item.resume_ready = True
@@ -148,7 +172,7 @@ class Worker:
             )
             if project.status in PROJECT_CLOSED or project.status == ProjectStatus.PAUSED:
                 return
-            if final or item.provider_failures >= MAX_FAILURES:
+            if final or item.provider_failures >= (MAX_BUSY if busy else MAX_FAILURES):
                 pause_project(session, project, reason=reason, actor="platform")
                 emit(session, "project.stuck", actor="platform", project=project, summary=reason)
             else:

@@ -15,11 +15,15 @@ from typing import Any, Protocol
 
 
 class ProviderError(RuntimeError):
-    """The provider could not answer. `retryable` says whether trying again later makes sense."""
+    """The provider could not answer. `retryable` says whether trying again later makes sense.
 
-    def __init__(self, message: str, *, retryable: bool) -> None:
+    `busy` means that it answers, but only allows so many requests: waiting long enough will help.
+    """
+
+    def __init__(self, message: str, *, retryable: bool, busy: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.busy = busy
 
 
 @dataclass(frozen=True)

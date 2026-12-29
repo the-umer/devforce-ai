@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import Any
 
-import httpx
+import httpx2
 import openai
 
 from agents.llm.base import ModelReply, ProviderError, RunInfo, ToolCall, ToolSpec, Usage
@@ -22,12 +24,34 @@ class _Retired(Exception):
     pass
 
 
+class _Pace:
+    """Spreads the requests of all agents, because NVIDIA counts them together: about 40 a minute."""
+
+    def __init__(self, interval: float) -> None:
+        self._interval = interval
+        self._next = 0.0
+        self._lock = threading.Lock()
+
+    def before(self, _request: httpx2.Request) -> None:
+        with self._lock:
+            start = max(time.monotonic(), self._next)
+            self._next = start + self._interval
+        time.sleep(max(0.0, start - time.monotonic()))
+
+    def after(self, response: httpx2.Response) -> None:
+        if response.status_code == 429:  # everyone waits, or the limit never clears
+            with self._lock:
+                self._next = max(self._next, time.monotonic() + 10 * self._interval)
+
+
 class NvidiaProvider(OpenRouterProvider):
     name = "nvidia"
 
-    def __init__(self, api_key: str, url: str = URL) -> None:
+    def __init__(self, api_key: str, url: str = URL, interval: float = 2.0) -> None:
         super().__init__(api_key, url)
-        self._client = self._client.with_options(max_retries=6)  # the limit is per minute
+        pace = _Pace(interval)
+        hooks: dict[str, Any] = {"request": [pace.before], "response": [pace.after]}
+        self._client = self._client.with_options(http_client=openai.DefaultHttpxClient(event_hooks=hooks))
         self._retired: set[str] = set()
 
     def complete(self, *, model: str, info: RunInfo, **request: Any) -> ModelReply:
@@ -90,11 +114,15 @@ class NvidiaProvider(OpenRouterProvider):
             if error.status_code in (404, 410):
                 raise _Retired from error
             retryable = error.status_code in (408, 409, 429) or error.status_code >= 500
+            if error.status_code == 429:
+                raise ProviderError(
+                    "NVIDIA's free limit on requests is reached for now (429).", retryable=True, busy=True
+                ) from error
             says = "is not answering" if retryable else "rejected the request"
             raise ProviderError(
                 f"NVIDIA {says}: {error.status_code} {error.message}", retryable=retryable
             ) from error
-        except (openai.OpenAIError, httpx.HTTPError, ValueError) as error:
+        except (openai.OpenAIError, httpx2.HTTPError, ValueError) as error:
             raise ProviderError(f"NVIDIA is not answering: {error}", retryable=True) from error
 
         calls = [ToolCall(p["id"], p["name"], arguments(p["arguments"])) for _, p in sorted(parts.items())]

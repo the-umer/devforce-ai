@@ -73,7 +73,7 @@ class GoogleProvider:
             retryable = error.code in (408, 429) or error.code >= 500
             says = "is not answering" if retryable else "rejected the request"
             raise ProviderError(
-                f"Google {says}: {error.code} {error.message}", retryable=retryable
+                f"Google {says}: {error.code} {error.message}", retryable=retryable, busy=error.code == 429
             ) from error
         except (httpx.HTTPError, errors.UnknownApiResponseError) as error:
             raise ProviderError(f"Google is not answering: {error}", retryable=True) from error

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from collections import Counter
+from datetime import timedelta
 
 import pytest
 import yaml
@@ -18,6 +19,7 @@ from agents.llm.registry import get_provider
 from backend.config import get_settings
 from backend.projects.service import resume_project
 from database.models import AgentExecutionLog, AuditLog, Project, Task, ToolExecutionRecord
+from database.models.base import utcnow
 from database.models.enums import ApprovalStatus, WorkflowType
 from database.session import session_scope
 from orchestration.worker import Worker
@@ -149,6 +151,38 @@ def test_work_stops_before_the_budget_is_passed(clean_database, monkeypatch, tmp
         assert approve_all(owner, project_id, Worker("t")) == ["signoff"]
     finally:
         pricing._all_prices.cache_clear()
+
+
+def test_only_failures_in_a_row_pause_a_project(clean_database, monkeypatch, tmp_path):
+    use_scenario(monkeypatch, tmp_path, "inventory/debug.yaml")
+    _, project_id = debug_project(tmp_path)
+    worker = Worker("t")
+
+    def fail(times, *, busy=False, answered=False):
+        for _ in range(times):
+            with session_scope() as session:
+                item = session.get_one(Project, project_id)
+                item.lease_owner = worker.name
+                if answered:
+                    item.not_before = utcnow() - timedelta(minutes=1)
+                    session.add(
+                        AgentExecutionLog(
+                            project_id=project_id,
+                            agent_key="manager",
+                            run_id="r",
+                            seq=next(numbers),
+                            kind="model",
+                        )
+                    )
+            worker._failed(Project, project_id, "no", final=False, busy=busy)
+        with session_scope() as session:
+            return session.get_one(Project, project_id).status
+
+    numbers = iter(range(100, 200))
+    assert fail(8, answered=True) != "paused"  # an answer in between each time
+    assert fail(4) != "paused"
+    assert fail(14, busy=True) != "paused"  # a provider that limits requests gets longer
+    assert fail(1) == "paused"
 
 
 def test_an_unreachable_sandbox_delays_work_and_is_never_a_passed_test(clean_database, monkeypatch, tmp_path):
